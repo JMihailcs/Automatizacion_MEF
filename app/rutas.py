@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Donde van los archivos, segun la app corra instalada o desde el codigo.
+
+Instalada, el programa vive en Archivos de programa, que es de SOLO LECTURA
+para el usuario. Escribir ahi el config.json, los CSV crudos o el registro
+falla por permisos. Asi que:
+
+                      desde el codigo (desarrollo)   instalada
+  config.json         en la carpeta del proyecto     %APPDATA%\\MefCusco
+  datos/crudos        en la carpeta del proyecto     %LOCALAPPDATA%\\MefCusco
+  registro_cortes     en la carpeta del proyecto     %LOCALAPPDATA%\\MefCusco
+  parquet por defecto datos/procesados/              Documentos\\MefCusco
+
+El parquet va a Documentos y no a LOCALAPPDATA a proposito: es el archivo que
+la persona tiene que encontrar para apuntarle Power BI.
+"""
+import os, sys
+
+APP = "MefCusco"
+RAIZ_CODIGO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def instalada():
+    """True si corre dentro del ejecutable armado con PyInstaller."""
+    return getattr(sys, "frozen", False)
+
+
+def _base(variable, respaldo):
+    if os.name == "nt":
+        carpeta = os.environ.get(variable)
+        if carpeta:
+            return os.path.join(carpeta, APP)
+    return os.path.join(os.path.expanduser(respaldo), APP)
+
+
+def datos_usuario():
+    """Cache y estado: pesado, reemplazable, no hace falta respaldarlo."""
+    if not instalada():
+        return RAIZ_CODIGO
+    return _base("LOCALAPPDATA", "~/.local/share")
+
+
+def config_usuario():
+    """Preferencias: liviano, conviene que viaje con el perfil."""
+    if not instalada():
+        return RAIZ_CODIGO
+    return _base("APPDATA", "~/.config")
+
+
+def documentos():
+    if os.name == "nt":
+        perfil = os.environ.get("USERPROFILE")
+        if perfil and os.path.isdir(os.path.join(perfil, "Documents")):
+            return os.path.join(perfil, "Documents")
+        if perfil and os.path.isdir(os.path.join(perfil, "Documentos")):
+            return os.path.join(perfil, "Documentos")
+    return os.path.expanduser("~")
+
+
+def ruta_config():
+    return os.path.join(config_usuario(), "config.json")
+
+
+def carpeta_crudos():
+    return os.path.join(datos_usuario(), "datos", "crudos")
+
+
+def ruta_registro():
+    return os.path.join(datos_usuario(), "datos", "procesados", "registro_cortes.csv")
+
+
+def parquet_por_defecto():
+    if instalada():
+        return os.path.join(documentos(), APP, "cusco_ingresos.parquet")
+    return os.path.join(RAIZ_CODIGO, "datos", "procesados", "cusco_ingresos.parquet")
+
+
+def asegurar():
+    """Crea las carpetas que hagan falta. Idempotente."""
+    for c in (os.path.dirname(ruta_config()), carpeta_crudos(),
+              os.path.dirname(ruta_registro())):
+        os.makedirs(c, exist_ok=True)

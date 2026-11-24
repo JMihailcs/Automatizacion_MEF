@@ -1,0 +1,37 @@
+archivo              : datos/crudos/2026-Ingreso-Diario.csv
+filas totales        : 796,409
+filas malformadas    : 0
+filas de CUSCO (08)  : 58,883  (7.39%)
+corte escrito en     : datos/procesados/cusco_2026-Ingreso-Diario.csv
+
+=== D2.1  MONTO_PIA debe ser 0 fuera de enero ===
+  OK - ninguna fila con PIA fuera de enero
+
+=== D2.2  MONTO_PIM debe tener negativos (prueba de que son ajustes) ===
+  OK - 195 filas con PIM negativo, suman -261,747,256
+
+=== D2.3  la clave natural no debe repetirse dentro de un mes ===
+  OK - sin duplicados
+
+=== Cusco por mes ===
+ mes     filas                PIA       PIM (ajuste)          RECAUDADO
+   1     9,759      4,491,548,542      4,861,739,533      1,519,970,844
+   2     5,185                  0        112,026,308        514,441,713
+   3     5,407                  0        163,803,314        482,847,522
+   4     5,042                  0         79,810,108        970,352,992
+   5     5,180                  0         79,001,838        336,457,049
+   6     4,794                  0         29,411,884        518,728,812
+   7     5,443                  0        224,033,994        900,480,554
+   8     5,536                  0         -9,627,165        464,219,073
+   9     5,348                  0         50,768,998        400,124,089
+  10     4,885                  0         74,995,753        411,304,393
+  11     2,304                  0        132,399,064         42,057,001
+
+=== Identidad presupuestal (Cusco 2026) ===
+  PIA                               4,491,548,542
+  PIM de enero                      4,861,739,533
+    ajuste ya incluido en ene         370,190,991
+    ajustes de meses 2..n             936,624,096
+  PIM VIGENTE (suma de todos)       5,798,363,629   <-- este es el PIM
+  RECAUDADO acumulado               6,560,984,043
+  avance de recaudacion                    113.2%

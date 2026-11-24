@@ -1,0 +1,14 @@
+# entorno y cache
+.venv/
+__pycache__/
+*.pyc
+
+# datos: pesados y reproducibles, no van al repo
+datos/crudos/
+datos/procesados/
+config.json
+
+# salida del empaquetado
+build/
+dist/
+empaquetar/Salida/

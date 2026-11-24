@@ -1,0 +1,59 @@
+archivo              : datos/crudos/2026-Ingreso-Diario.csv
+filas totales        : 796,409
+filas malformadas    : 0
+
+=== D7.1  el filtro por codigo no debe poder fallar en silencio ===
+  codigos de departamento distintos : 25
+  filas con el campo vacio          : 0
+  codigos cuyo nombre dice Cusco    : ['08']
+  OK - '08' apunta unicamente a Cusco y no hay filas sin departamento
+
+=== D7.2  la SUNAT tiene sede en Cusco y no aparece en el corte ===
+                                                                  filas             PIA             PIM        RECAUDADO
+  15 | LIMA | SUPERINTENDENCIA NACIONAL DE ADUANAS Y DE ADMI         21               0      77,633,855       91,616,136
+  15 | LIMA | MEJORAMIENTO DEL SISTEMA DE INFORMACION DE LA           6      21,261,000      26,282,432       18,113,504
+  15 | LIMA | INVERSION PUBLICA - SUNAT                               2               0       9,817,794                0
+  TOTAL (3 grupos)                                                   29      21,261,000     113,734,081      109,729,640
+  filas de SUNAT bajo el codigo 08  : 0
+  OK - cero filas. Una entidad CON SEDE en Cusco es invisible al filtro.
+
+=== D7.3  nivel nacional (E) dentro de Cusco, por ejecutora ===
+                                                                  filas             PIA             PIM        RECAUDADO
+  EDUCACION | UNIVERSIDAD NACIONAL INTERCULTURAL DE                 329      49,551,324      53,334,736      709,916,100
+  EDUCACION | UNIVERSIDAD NACIONAL SAN ANTONIO ABAD                 651     187,336,177     185,610,472      464,253,631
+  EDUCACION | UNIVERSIDAD NACIONAL DE ARTE DIEGO QUI                223      51,531,831      55,331,831      372,346,225
+  EDUCACION | UNIVERSIDAD NACIONAL DEL VRAEM - UNAVR                113      32,680,113         496,711       46,800,224
+  JUSTICIA | ZONA REGISTRAL X CUSCO                                  30               0       3,753,230        3,753,988
+  PRESIDENCIA CONSEJO MI | UNIDAD DE GESTION DE APOYO AL DESARRO      1               0               0          591,769
+  CULTURA | MC - CUSCO                                                3               0               0          239,780
+  AGRARIO Y DE RIEGO | ESTACION EXPERIMENTAL AGRARIA ANDENES          8               0          49,611           98,814
+  MINISTERIO PUBLICO | MINISTERIO PUBLICO- GERENCIA ADMNINIST         2               0               0           84,000
+  INTERIOR | X DIRECCION TERRITORIAL  DE POLICIA -                    3               0               0           28,729
+  PODER JUDICIAL | CORTE SUPERIOR DE JUSTICIA DE CUSCO                1               0               0            1,732
+  JUSTICIA | INPE-OFICINA REGIONAL SUR ORIENTE CUSC                   2               0               0                1
+  TOTAL (12 grupos)                                               1,366     321,099,445     298,576,591    1,598,114,995
+  Las universidades son el nivel nacional en Cusco. El resto son
+  oficinas desconcentradas con montos que no miden ninguna operacion:
+  su presupuesto real vive en el pliego de Lima.
+
+=== D7.4  nivel nacional (E): recaudado por departamento ===
+                                                  filas             PIA             PIM        RECAUDADO
+  15 | LIMA                                      18,010  40,892,594,946  51,391,716,509   45,345,322,802
+  08 | CUSCO                                      1,366     321,099,445     298,576,591    1,598,114,995
+  02 | ANCASH                                     1,117     144,542,001     178,625,536      703,223,117
+  07 | PROVINCIA CONSTITUCIONAL DEL CALLAO          684     200,891,776     361,066,448      501,488,165
+  23 | TACNA                                        625      86,305,521     150,954,587      344,423,926
+  04 | AREQUIPA                                   1,172     137,615,542     189,195,734      250,399,538
+  13 | LA LIBERTAD                                  836      64,398,627      94,106,984      243,877,332
+  18 | MOQUEGUA                                     375      44,671,615      64,695,124      186,948,671
+  TOTAL (25 grupos)                              37,612  42,591,991,871  53,740,020,142   50,538,948,505
+  Lima concentra 89.7% del recaudado del nivel nacional.
+
+=== D7.5  ninguna entidad cusquena registrada en otro departamento ===
+                                                                  filas             PIA             PIM        RECAUDADO
+  12 | JUNIN | M | MANCOMUNIDAD MUNICIPAL VRAEM DEL N                12               0         299,167          299,165
+  09 | HUANCAVELICA | M | MANCOMUNIDAD MUNICIPAL CUENCA DEL           2               0             900              899
+  TOTAL (2 grupos)                                                   14               0         300,067          300,064
+  14 filas, 300,064 de recaudado fuera del codigo 08.
+  Esperado: solo mancomunidades multidepartamentales, montos despreciables.
+  Si aparece una ejecutora cusquena de peso, el filtro deja de ser completo.

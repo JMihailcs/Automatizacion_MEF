@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Descarga reanudable y verificada de un CSV del MEF. Porta bajar.sh a Python.
+
+bajar.sh no corre en Windows (bash + curl). La logica es la misma y las razones
+tambien, documentadas en PLAN.md §2:
+
+  - El servidor SE CUELGA a media transferencia sin cerrar la conexion. Medido:
+    se detuvo a los 300 MB de 371 y quedo 18 min sin enviar un byte. Por eso
+    cada lectura del socket tiene timeout: una conexion estancada se aborta en
+    vez de esperar para siempre.
+  - Se reanuda con Range (el servidor responde Accept-Ranges: bytes).
+  - Al final se comparan los bytes contra Content-Length y se ABORTA si no
+    coinciden. Una descarga truncada no da error: da menos filas, y el parquet
+    queda silenciosamente incompleto. Es el peor modo de fallo del proyecto.
+
+Ademas evita la descarga entera cuando el MEF no publico nada nuevo: guarda
+ETag y Content-Length del ultimo corte en <archivo>.meta.json y los compara
+con un HEAD de un segundo.
+"""
+import email.utils
+import datetime, json, os, time
+import urllib.error, urllib.request
+
+BASE = "https://fs.datosabiertos.mef.gob.pe/datastorefiles/"
+AGENTE = "automatizacion-mef/1.0 (Camara de Comercio del Cusco)"
+ESPERA = 30        # segundos sin recibir un byte antes de cortar la conexion
+INTENTOS = 20
+TROZO = 1 << 20    # cuanto se pide por lectura
+AVISO_CADA = 1 << 20   # cada cuanto se informa el avance
+
+
+def _abrir(url, cabeceras=None, metodo="GET"):
+    cab = {"User-Agent": AGENTE}
+    cab.update(cabeceras or {})
+    req = urllib.request.Request(url, headers=cab, method=metodo)
+    return urllib.request.urlopen(req, timeout=ESPERA)
+
+
+def cabecera_remota(nombre):
+    """HEAD: cuanto pesa y de cuando es. Un segundo, contra 371 MB."""
+    with _abrir(BASE + nombre, metodo="HEAD") as r:
+        h = r.headers
+        crudo = h.get("Last-Modified") or ""
+        try:
+            fecha = email.utils.parsedate_to_datetime(crudo) if crudo else None
+        except (TypeError, ValueError):
+            fecha = None
+        return {"nombre": nombre,
+                "bytes": int(h.get("Content-Length") or 0),
+                "modificado": crudo,
+                "fecha_corte": fecha,
+                "etag": (h.get("ETag") or "").strip('"')}
+
+
+def archivo_vigente(anio=None, avisar=print):
+    """Nombre del diario a usar, sin hardcodear el anio (PLAN.md §8.7).
+
+    En enero el archivo del anio nuevo puede no existir todavia; se cae al
+    anterior en vez de fallar.
+    """
+    anio = anio or datetime.date.today().year
+    ultimo_error = None
+    for candidato in (anio, anio - 1):
+        nombre = f"{candidato}-Ingreso-Diario.csv"
+        try:
+            info = cabecera_remota(nombre)
+            if info["bytes"]:
+                if candidato != anio:
+                    avisar(f"AVISO: {anio} aun no esta publicado; se usa {candidato}.")
+                return info
+        except urllib.error.HTTPError as e:
+            ultimo_error = e
+            if e.code == 404:
+                avisar(f"{nombre} todavia no existe en el MEF.")
+                continue
+            raise
+    raise RuntimeError(f"no se encontro el diario de {anio} ni de {anio-1} "
+                       f"({ultimo_error})")
+
+
+def _ruta_meta(destino):
+    return destino + ".meta.json"
+
+
+def meta_local(destino):
+    try:
+        with open(_ruta_meta(destino), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _guardar_meta(destino, info, completo):
+    datos = {k: v for k, v in info.items() if k != "fecha_corte"}
+    datos["completo"] = completo
+    datos["bajado"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    with open(_ruta_meta(destino), "w", encoding="utf-8") as f:
+        json.dump(datos, f, ensure_ascii=False, indent=2)
+
+
+def _se_puede_reanudar(destino, info):
+    """Solo se reanuda si el pedazo local es de LA MISMA generacion del archivo.
+
+    El MEF regenera el archivo entero cada dia y el tamanio cambia. Si se
+    reanuda con Range sobre un pedazo de ayer, se pega la cola del archivo
+    nuevo al cuerpo del viejo y el total CUADRA con Content-Length: el CSV
+    queda corrupto y la verificacion de bytes no lo detecta. El ETag dice si
+    es la misma generacion; ademas se manda If-Range, que hace que el servidor
+    responda 200 (y no 206) si el archivo cambio.
+    """
+    previo = meta_local(destino)
+    return bool(info["etag"]) and previo.get("etag") == info["etag"]
+
+
+def ya_esta_al_dia(destino, info):
+    """True si el archivo local es exactamente el corte que publica el MEF."""
+    if not os.path.exists(destino):
+        return False
+    if os.path.getsize(destino) != info["bytes"]:
+        return False
+    return _se_puede_reanudar(destino, info)
+
+
+def bajar(info, destino, avisar=print, progreso=None):
+    """Baja (o completa) el archivo y verifica el tamanio final. Aborta si no cuadra."""
+    url = BASE + info["nombre"]
+    total = info["bytes"]
+    os.makedirs(os.path.dirname(destino) or ".", exist_ok=True)
+
+    if os.path.exists(destino) and not _se_puede_reanudar(destino, info):
+        avisar("el archivo local es de un corte anterior del MEF: no se puede "
+               "reanudar sobre el, se baja de cero.")
+        os.remove(destino)
+    _guardar_meta(destino, info, completo=False)
+
+    for intento in range(1, INTENTOS + 1):
+        ya = os.path.getsize(destino) if os.path.exists(destino) else 0
+        if ya == total:
+            break
+        if ya > total:
+            avisar(f"el archivo local ({ya:,} B) es mas grande que el del MEF "
+                   f"({total:,} B): se baja de cero.")
+            os.remove(destino)
+            ya = 0
+        if intento > 1 or ya:
+            avisar(f"intento {intento}/{INTENTOS}: {ya:,} de {total:,} bytes "
+                   f"({100*ya//max(total,1)} %)")
+        try:
+            cab = {"Range": f"bytes={ya}-",
+                   "If-Range": f'"{info["etag"]}"'} if ya else None
+            with _abrir(url, cab) as r:
+                modo = "ab" if ya else "wb"
+                if ya and r.status != 206:
+                    # 200 a un pedido con Range significa "el archivo cambio" o
+                    # "no soporto Range". En los dos casos anexar corromperia.
+                    avisar("el servidor devolvio el archivo completo y no el tramo "
+                           "pedido (cambio el corte): se reinicia la descarga.")
+                    ya, modo = 0, "wb"
+                with open(destino, modo) as f:
+                    # read1 y NO read: read(TROZO) espera el trozo COMPLETO, asi
+                    # que si el servidor se cuelga a mitad de un trozo vence el
+                    # timeout y se pierde todo lo que ya habia llegado. read1
+                    # devuelve lo que haya disponible, se escribe en el acto y el
+                    # cuelgue no cuesta un solo byte.
+                    ultimo_aviso = ya
+                    while True:
+                        trozo = r.read1(TROZO)
+                        if not trozo:
+                            break
+                        f.write(trozo)
+                        ya += len(trozo)
+                        if progreso and ya - ultimo_aviso >= AVISO_CADA:
+                            ultimo_aviso = ya
+                            progreso(ya, total)
+                    if progreso:
+                        progreso(ya, total)
+        except (urllib.error.URLError, OSError, TimeoutError) as e:
+            # incluye el socket estancado: la lectura vence a los ESPERA segundos
+            avisar(f"conexion cortada o estancada ({type(e).__name__}: {e}). Se reanuda.")
+            time.sleep(5)
+
+    final = os.path.getsize(destino) if os.path.exists(destino) else 0
+    if final != total:
+        raise RuntimeError(
+            f"descarga incompleta: {final:,} de {total:,} bytes tras {INTENTOS} "
+            f"intentos. NO se procesa: un CSV truncado da menos filas sin dar error.")
+    _guardar_meta(destino, info, completo=True)
+    avisar(f"descarga completa y verificada: {final:,} bytes.")
+    return info
+
+
+def obtener(carpeta, avisar=print, progreso=None, anio=None):
+    """Deja el diario del anio vigente en carpeta/ y devuelve su info de corte."""
+    info = archivo_vigente(anio, avisar)
+    destino = os.path.join(carpeta, info["nombre"])
+    avisar(f"MEF publica {info['nombre']}: {info['bytes']:,} bytes, "
+           f"modificado {info['modificado']}.")
+    if ya_esta_al_dia(destino, info):
+        avisar("el archivo local ya es ese mismo corte: no hace falta bajar 371 MB.")
+        info["desde_cache"] = True
+    else:
+        info["desde_cache"] = False
+        bajar(info, destino, avisar, progreso)
+    info["ruta"] = destino
+    return info
+
+
+if __name__ == "__main__":
+    import sys
+    carpeta = sys.argv[1] if len(sys.argv) > 1 else "datos/crudos"
+    def barra(hecho, total):
+        print(f"\r  {100*hecho//max(total,1):3d} %  {hecho:,} / {total:,}", end="")
+    i = obtener(carpeta, progreso=barra)
+    print()
+    print(i["ruta"])

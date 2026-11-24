@@ -1,0 +1,492 @@
+# Automatización MEF — Ingresos públicos de Cusco
+
+Automatizar lo que hoy un economista de la Cámara hace a mano: bajar el
+presupuesto y ejecución de ingresos del MEF, quedarse con Cusco, y dejar un
+`.parquet` que alimenta un Power BI.
+
+**Estado: automatización andando** (botón en Windows → `.parquet`). El
+diagnóstico D3 y D4 sigue pendiente: ver §7.
+
+Todo lo que sigue está medido contra la fuente real —el corte del 2026-11-23,
+con las verificaciones de §3 y §4 hechas el 2026-11-24 sobre ese mismo
+archivo— salvo donde se diga que es hipótesis.
+
+---
+
+## 1. La fuente
+
+Dataset: **Presupuesto y Ejecución de Ingreso**, portal de datos abiertos del
+MEF. Origen declarado: la **Consulta Amigable** del Portal de Transparencia
+Económica, que a su vez sale del SIAF. Es contabilidad pública, no estadística
+económica — ver §4.
+
+- Página: https://datosabiertos.mef.gob.pe/dataset/presupuesto-y-ejecucion-de-ingreso
+- `dataset_id`: `f469898c-ee4b-4f42-bfea-38ca7d9b9842`
+
+### Descarga directa (lo que se usa)
+
+Las URLs son predecibles, no hace falta pasar por la web:
+
+```
+https://fs.datosabiertos.mef.gob.pe/datastorefiles/2026-Ingreso-Diario.csv
+https://fs.datosabiertos.mef.gob.pe/datastorefiles/2026-Ingreso-Mensual.csv
+https://fs.datosabiertos.mef.gob.pe/datastorefiles/<AÑO>-Ingreso.csv        (2009-2024)
+```
+
+El servidor responde `Last-Modified`, `ETag` y `Content-Length`, y acepta
+`Range` (HTTP 206). **Un HEAD de un segundo dice si vale la pena bajar 371 MB.**
+
+### API del portal (para catálogo, no para datos)
+
+El portal es un SPA de Angular; `/api/3/action/...` de CKAN **no existe**.
+La API real:
+
+```
+POST https://datosabiertos.mef.gob.pe/Rest/PortalWebDatasetDetalle/v1.0/getDatasetDetalle
+     {"dataset":"presupuesto-y-ejecucion-de-ingreso"}
+```
+
+Devuelve los recursos con su `resource_id` y su `resource_url`. Sirve para
+detectar que el MEF agregó el archivo de 2027 sin tener que adivinar la URL.
+
+`resource_id` de los dos que importan:
+
+| Recurso | resource_id |
+|---|---|
+| 2026-Ingreso-Mensual.csv | `4723b94f-6b96-4b76-b990-d596c8da4cce` |
+| 2026-Ingreso-Diario.csv  | `534994e6-2422-4e3e-97aa-bb56acb80c97` |
+
+### Lo que NO funciona (probado, no supuesto)
+
+`https://api.datosabiertos.mef.gob.pe/DatosAbiertos/v1/dump?id=<res>&filters={...}`
+promete filtrado del lado servidor. **Devuelve solo el encabezado, cero filas.**
+Y `datastore_search` devuelve `records: null`. El datastore no está poblado para
+este recurso.
+
+> **Consecuencia:** no hay forma de pedirle Cusco al MEF. Hay que bajar el CSV
+> completo y filtrar localmente. Todo el diseño cuelga de este hecho.
+
+---
+
+## 2. Mensual vs Diario — resuelto
+
+«Diario» **no** significa granularidad diaria. Los dos archivos tienen las
+**mismas 36 columnas**, el mismo grano (`MES_DOC`) y filas idénticas. La
+diferencia es la frescura.
+
+| Archivo | Última modificación | Tamaño | Meses que contiene |
+|---|---|---|---|
+| 2026-Ingreso-**Mensual** | 22 oct 2026 | 305 MB | enero → **septiembre** |
+| 2026-Ingreso-**Diario** | 23 nov 2026, 09:01 Lima | 371 MB | enero → **noviembre** |
+
+El diario se regenera a diario (2025 y 2026 con un minuto de diferencia: es un
+batch). El mensual llevaba un mes sin tocarse y va dos meses atrás.
+
+**Decidido: producción lee solo el diario.** El mensual se baja una vez como
+verificación (ver D5) y después no se toca.
+
+### Estructura interna del archivo
+
+Va seccionado por nivel de gobierno, y dentro de cada sección ordenado por
+departamento:
+
+| Posición | Sección |
+|---|---|
+| ~0-20 % | Gobiernos regionales |
+| ~20-95 % | Gobiernos locales |
+| ~95-100 % | Gobierno nacional (casi todo Lima) |
+
+Cusco aparece en dos bloques contiguos. **No usar esto para bajar solo un
+tramo por `Range`**: el orden no está documentado, cambia cada día al
+regenerarse, y un cambio silencioso produciría datos parciales sin error. Se
+baja entero.
+
+Velocidad medida: ~3 MB/s sostenido. Un `Range` suelto bajó a 381 KB/s, así
+que no sirve para estimar.
+
+### El servidor se cuelga a media transferencia
+
+Medido el 2026-11-23, en la primera descarga completa que se intentó: curl se
+detuvo a los **300 MB de 371** y quedó 18 minutos **sin recibir un solo byte y
+sin que el servidor cerrara la conexión**. No hubo error; simplemente dejó de
+llegar data.
+
+Por eso toda descarga va por `diagnostico/bajar.sh`, que:
+
+- aborta una conexión estancada (`--speed-limit 50000 --speed-time 20`) en vez
+  de esperar indefinidamente;
+- reanuda desde donde quedó (`-C -`) y reintenta hasta 20 veces;
+- **compara los bytes finales contra `Content-Length` y aborta si no coinciden.**
+
+Esa última verificación no es opcional. Una descarga truncada no da error: da
+menos filas, y el parquet queda silenciosamente incompleto.
+
+---
+
+## 3. El esquema
+
+36 columnas. Dimensiones jerárquicas más tres montos:
+
+```
+ANO_DOC, MES_DOC
+NIVEL_GOBIERNO(_NOMBRE)         R / M / E  -> regional, local, nacional
+SECTOR(_NOMBRE), PLIEGO(_NOMBRE)
+SEC_EJEC, EJECUTORA(_NOMBRE)    la entidad con chequera propia
+DEPARTAMENTO_EJECUTORA(_NOMBRE) <- el filtro. Cusco = '08'
+PROVINCIA_EJECUTORA(_NOMBRE), DISTRITO_EJECUTORA(_NOMBRE)
+FUENTE_FINANCIAMIENTO(_NOMBRE), RUBRO(_NOMBRE), TIPO_RECURSO(_NOMBRE)
+GENERICA / SUBGENERICA / SUBGENERICA_DET / ESPECIFICA / ESPECIFICA_DET (+_NOMBRE)
+MONTO_PIA, MONTO_PIM, MONTO_RECAUDADO
+```
+
+**Filtrar por `DEPARTAMENTO_EJECUTORA = '08'`, el código — nunca por el
+nombre.** El código es estable; el nombre viaja como texto y basta un acento o
+un cambio de encoding para que el filtro devuelva cero en silencio, que es el
+peor modo de fallo en algo automatizado.
+
+Verificado el 2026-11-24 sobre el archivo completo: **25 códigos de
+departamento distintos, cero filas con el campo vacío**, y `'08'` apunta
+únicamente a Cusco. Por ese lado el filtro no tiene modo de fallo silencioso.
+
+---
+
+## 4. Qué significa «Cusco» aquí
+
+`DEPARTAMENTO_EJECUTORA` es **dónde está registrada la unidad ejecutora en el
+SIAF** — la que tiene chequera propia. No es dónde hay una sede, y no es dónde
+ocurrió la actividad económica. Los dos matices importan y están medidos abajo.
+
+Medido sobre el corte completo (58.883 filas, D2):
+
+| Nivel de gobierno | PIA | PIM vigente | Recaudado |
+|---|---|---|---|
+| Gobiernos locales | 3.280 M | 4.233 M | 3.783 M (89 %) |
+| Gobiernos regionales | 891 M | 1.267 M | 1.180 M (93 %) |
+| Gobierno nacional | 321 M | 299 M | **1.598 M (535 %)** |
+
+El nivel nacional en Cusco son, casi en su totalidad, **las universidades
+públicas** — UNSAAC, Intercultural de Quillabamba, Diego Quispe Tito, del
+VRAEM — que por ley reciben una parte del canon. El resto son oficinas
+desconcentradas (Zona Registral, Poder Judicial, INPE, Ministerio Público) con
+montos cercanos a cero.
+
+### Lo que queda fuera — medido, no supuesto
+
+Medido el 2026-11-24 sobre el archivo completo del corte del 2026-11-23.
+
+**La SUNAT no aparece en Cusco.** Tiene Intendencia Regional en Cusco, y sus
+tres ejecutoras están registradas íntegramente en Lima:
+
+| Ejecutora | Depto. registrado | Recaudado |
+|---|---|---|
+| SUNAT (sus 3 ejecutoras) | **15 — LIMA** | 109.729.640 |
+| SUNAT bajo el código `08` | — | **cero filas** |
+
+Es el caso que prueba la distinción: una entidad **con sede en Cusco** puede
+ser completamente invisible al filtro.
+
+**Y las nacionales que sí figuran en Cusco traen montos que no describen nada.**
+No son sus presupuestos en Cusco; es lo poco que quedó registrado contra una
+ejecutora con código 08, mientras el resto vive en su pliego de Lima:
+
+```
+CORTE SUPERIOR DE JUSTICIA DE CUSCO                    1,732
+INPE-OFICINA REGIONAL SUR ORIENTE CUSCO                    1
+X DIRECCION TERRITORIAL DE POLICIA - CUSCO            28,729
+MINISTERIO PUBLICO - GERENCIA ADMIN. DE CUSCO         84,000
+```
+
+Un sol de ingreso para todo el INPE Sur Oriente no mide ninguna operación real.
+
+En el agregado del nivel nacional (`E`): de 50.539 M de recaudado, **45.345 M
+(90 %) está registrado en Lima**. Cusco tiene 1.598 M, y son casi enteramente
+las cuatro universidades.
+
+En las 36 columnas no existe ningún campo que diga dónde ocurrió la actividad.
+
+**Lo que el filtro *no* deja fuera.** Barrí las 796.409 filas buscando toda
+ejecutora o pliego con nombre inequívocamente cusqueño (CUSCO, CUZCO,
+QUILLABAMBA, MACHUPICCHU, LA CONVENCION, QUISPE TITO, SICUANI, VILCANOTA)
+registrada **fuera** del código 08. Aparecen **dos, y suman 300.064 soles**:
+las mancomunidades NORVRAEM (registrada en Junín) y Cuenca del Mantaro
+(Huancavelica), ambas multidepartamentales por diseño.
+
+> No hay fuga de entidades cusqueñas, y no existe un filtro mejor en este
+> dataset. Lo que falta son las nacionales que operan en Cusco sin ejecutora
+> propia allí — y eso no se arregla cambiando el filtro, porque el dato no
+> está en el archivo.
+
+**El canon no lo genera Cusco.** El segundo rubro más grande es *Canon y
+Sobrecanon, Regalías* — para Cusco, sobre todo gas de Camisea. Es plata
+transferida. Si sube el precio del gas, los «ingresos de Cusco» suben sin que
+en Cusco pase nada.
+
+### Anomalía abierta: el recaudado supera al PIM
+
+En el agregado de Cusco 2026 el recaudado (6.561 M) **supera al PIM vigente**
+(5.798 M): 113 % de avance. Desglosado, la desviación se concentra en:
+
+| Dónde | PIM | Recaudado | % |
+|---|---|---|---|
+| Gobierno nacional (universidades) | 299 M | 1.598 M | 535 % |
+| Canon y sobrecanon, regalías | 3.713 M | 4.479 M | 121 % |
+| Donaciones y transferencias | 190 M | 345 M | 182 % |
+
+Gobiernos locales (89 %) y regionales (93 %) se ven normales. La explicación
+más probable es un **desfase temporal**: el canon llega y se registra como
+recaudado antes de que el presupuesto se modifique formalmente para
+incorporarlo. Pero 710 M recaudados contra 53 M de PIM en la Universidad
+Intercultural de Quillabamba es demasiado extremo para darlo por explicado.
+
+**Esto es lo primero que hay que verificar en D3**, y puede ser el verdadero
+origen de la queja del economista — no la identidad PIA/PIM. Caso de prueba
+concreto: *Universidad Nacional Intercultural de Quillabamba, canon, 2026*.
+
+> Rotular el entregable **«ingresos de unidades ejecutoras registradas en
+> Cusco»**. No «ingresos de Cusco», y tampoco «entidades con sede en Cusco»:
+> la SUNAT tiene sede en Cusco y no está en el corte. Y llevar
+> `NIVEL_GOBIERNO_NOMBRE` y `RUBRO_NOMBRE` al parquet como dimensiones de
+> primera clase, para que se pueda separar lo transferido de lo recaudado
+> localmente.
+
+Si lo que se quiere es recaudación tributaria generada en Cusco, **este dataset
+no la responde** y hay que ir a SUNAT (Nota Tributaria, por departamento).
+Pendiente de confirmar con el economista.
+
+---
+
+## 5. El hallazgo central: cómo se agregan los montos
+
+Esto explica el síntoma reportado («el PIA más los ajustes no da el PIM»).
+
+| Columna | Qué es | Cómo se agrega |
+|---|---|---|
+| `MONTO_PIA` | Presupuesto de apertura. Stock anual, **solo existe en enero** | tomar enero (los demás meses son 0) |
+| `MONTO_PIM` | **El ajuste hecho ese mes**, NO el presupuesto vigente | **sumar acumulando** |
+| `MONTO_RECAUDADO` | Flujo del mes | sumar |
+
+Prueba de que `MONTO_PIM` son ajustes y no saldos: **hay meses con PIM
+negativo** (anulaciones presupuestales). Un presupuesto vigente no puede serlo.
+
+Caso real de la muestra:
+
+```
+ejecutora 080804, rubro 09, generica 1
+  mes  1   PIA 800,000   PIM 800,000   -> vigente   800,000
+  mes  3                 PIM 307,438   -> vigente 1,107,438
+  mes  4                 PIM 574,800   -> vigente 1,682,238
+  mes 11                 PIM 789,244   -> vigente 2,584,370
+```
+
+Y otra partida con **PIA = 0** que termina con 45 millones de PIM puro ajuste:
+típico del canon, que no se presupuesta en apertura porque no se sabe cuánto
+llegará.
+
+### Por qué no le cuadra al economista — hipótesis
+
+**El PIM de enero no es igual al PIA: ya trae ajustes de enero adentro.**
+Con los números de la muestra (NO son los de Cusco completo, no citarlos):
+
+```
+PIA                                      885,154,167
+PIM de enero                             906,571,008
+  -> ajuste ya incluido en enero          21,416,841   <-- el que se pierde de vista
+ajustes de los meses 2 a 11              105,822,780
+
+Lo que probablemente hace hoy:
+  PIA + ajustes(feb..nov) = 990,976,947
+  contra "el PIM" (enero) =  906,571,008     NO CUADRA (dif. 84,405,939)
+
+Lo correcto:
+  PIM vigente = suma de TODOS los MONTO_PIM = 1,012,393,788
+              = 885,154,167 + 21,416,841 + 105,822,780
+```
+
+Variante peor: si toma el PIM del **último mes** como «el PIM», obtiene 17,6
+millones contra un PIA de 885 millones — error de dos órdenes de magnitud.
+
+**Es hipótesis hasta que se vea su archivo (D4).**
+
+### Los números reales de Cusco 2026 (D2, archivo completo)
+
+Estos sí se pueden citar — salen del corte entero, no de una muestra. Corte del
+archivo del 2026-11-23, meses de enero a noviembre:
+
+```
+PIA                               4,491,548,542
+PIM de enero                      4,861,739,533
+  ajuste ya incluido en enero       370,190,991
+  ajustes de los meses 2..11        936,624,096
+PIM VIGENTE (suma de todos)       5,798,363,629   <-- este es el PIM
+RECAUDADO acumulado               6,560,984,043
+```
+
+Si el economista reporta un PIM distinto de **5.798.363.629**, la diferencia
+dice qué está haciendo: ~4.861 M = tomó el PIM de enero; ~4.491 M = confundió
+PIM con PIA; ~132 M = tomó el PIM del último mes.
+
+---
+
+## 6. Decisiones tomadas
+
+| Decisión | Por qué |
+|---|---|
+| **Foto + registro de cortes** | El MEF republica el año entero cada vez; no publica incrementos. El parquet de Power BI se **reemplaza** completo — no hay duplicados que evitar. Al lado, un log append-only minúsculo (`fecha_corte`, `MES_DOC`, totales) que delata cuando el MEF **revisa cifras hacia atrás**. Sin él, una revisión cambia el tablero en silencio. |
+| **Diario en producción** | Tiene todo lo del mensual y dos meses más. |
+| **Comparación única contra el mensual** | Para validar que el diario no difiere del consolidado. Una vez, no recurrente. |
+| **Filtro por código `'08'`** | El nombre falla en silencio ante un cambio de encoding. |
+| **Descarga completa, sin trucos de Range** | El orden interno no está documentado y cambia a diario. |
+
+---
+
+## 7. Plan de diagnóstico
+
+Antes de automatizar nada: saber si el proceso manual actual está bien.
+
+| # | Paso | Estado |
+|---|---|---|
+| **D1** | Bajar el diario 2026 completo y extraer el corte de Cusco | **hecho** 2026-11-23, 796.409 filas, 58.883 de Cusco |
+| **D2** | Verificar las tres reglas sobre el dato completo | **hecho — las 3 pasan** (`diagnostico/d2_resultado.txt`) |
+| **D3** | Contrastar contra la Consulta Amigable del MEF | pendiente |
+| **D4** | Reproducir el número del economista | **bloqueado: falta su archivo** |
+| **D5** | Diario contra mensual para un mes cerrado | pendiente |
+| **D6** | Escribir las reglas de agregación junto al parquet | **hecho** — `LEEME_diccionario.md` se regenera en cada corrida |
+| **D7** | Qué significa `DEPARTAMENTO_EJECUTORA`: sede vs. registro SIAF | **hecho — las 5 pasan** (`diagnostico/d7_resultado.txt`) |
+
+### D2 — correr
+
+```bash
+cd /home/mikhail/Camara/Automatizaciones/Automatizacion_MEF
+python3 diagnostico/d2_verificar.py datos/crudos/2026-Ingreso-Diario.csv
+```
+
+Valida tres cosas y aborta si el MEF cambió el esquema:
+
+1. `MONTO_PIA` es 0 fuera de enero, **sin una sola excepción**;
+2. existen `MONTO_PIM` negativos (prueba de que son ajustes);
+3. la clave natural no se repite dentro de un mismo mes.
+
+Si alguna falla, la lectura de §5 está mal y hay que rehacer el plan antes de
+escribir una línea de automatización.
+
+### D7 — correr
+
+```bash
+python3 diagnostico/d7_sede.py datos/crudos/2026-Ingreso-Diario.csv
+```
+
+Vuelve a medir las cinco afirmaciones de §3 y §4 sobre el archivo completo.
+**Las dos que hay que mirar al cambiar de corte son D7.2 y D7.5:** si la SUNAT
+empieza a tener filas bajo el código 08, o aparece una ejecutora cusqueña de
+peso registrada en otro departamento, la etiqueta del entregable cambió de
+significado y §4 hay que reescribirlo.
+
+### D3 — la prueba de oro
+
+Dos cosas que verificar, en este orden:
+
+1. **La anomalía del recaudado > PIM.** Caso concreto: Universidad Nacional
+   Intercultural de Quillabamba, canon, 2026. Si la Consulta Amigable muestra
+   lo mismo, el dato es correcto y hay que explicarlo (desfase presupuestal).
+   Si no, nuestra agregación está mal.
+2. **La regla del PIM acumulado**, abajo.
+
+
+La Consulta Amigable del MEF muestra el PIM vigente **ya calculado**. Se elige
+una ejecutora concreta (p. ej. el Gobierno Regional del Cusco, un rubro) y se
+compara la suma acumulada contra lo que muestra la web. Si cuadra, la regla de
+agregación queda probada contra la fuente misma y no contra un razonamiento.
+
+### D4 — lo que falta pedirle al economista
+
+- Su archivo: el Excel, el Power BI, el proceso que sigue hoy.
+- Una cifra concreta contra la cual comparar, p. ej. **el PIM vigente de Cusco
+  2026 según él**.
+- Y la pregunta de §4: **¿quiere el presupuesto de ingresos de las entidades
+  públicas de Cusco, o la recaudación tributaria generada en Cusco?** Si es lo
+  segundo, el proyecto cambia de fuente.
+
+---
+
+## 8. Decisiones de la automatización
+
+Lo que en la primera vuelta eran preguntas abiertas. Implementado y probado el
+2026-11-24, salvo donde se diga.
+
+| # | Pregunta | Decisión |
+|---|---|---|
+| 1 | **Dónde corre** | En la máquina Windows, a mano: doble clic en `Actualizar_MEF.bat` y un botón. No hay cron ni nube: el economista decide cuándo. `app/flujo.py` corre igual sin ventana, así que una tarea programada se agrega después sin tocar nada. |
+| 2 | **Escritura atómica** | `.tmp` + `os.replace()`, con 5 reintentos. Si Power BI tiene el parquet tomado, **el parquet anterior queda intacto** y el dato nuevo espera en el `.tmp`. Probado con el bloqueo simulado; falta verlo contra Power BI real. |
+| 3 | **Layout del parquet** | Un archivo único, las 36 columnas del MEF más 4 derivadas. Sin particionar: el corte de Cusco son 59 mil filas y el parquet pesa **1 MB** (el CSV filtrado pesa 27 MB). El argumento del ancho no aplica a este tamaño, y descartar una columna que después haga falta cuesta más. |
+| 4 | **Cadencia real** | El registro de cortes ya arrancó. **En la primera comparación el MEF había revisado octubre**, un mes cerrado: PIM +61.993 y recaudado +5.820.773 entre el corte del 23 y el del 24 de noviembre. O sea que sí cambia a diario y hacia atrás. |
+| 5 | **Integridad de la descarga** | Resuelto. Reanuda, verifica contra `Content-Length` y aborta si no cuadra. Al agotar reintentos **deja el parquet viejo y avisa**, que era la recomendación. |
+| 6 | **Histórico 2009-2025** | Por ahora solo el año corriente. La arquitectura no lo impide: `descargar.obtener(anio=...)` ya acepta cualquier año. |
+| 7 | **Cambio de año** | No hay año hardcodeado: se prueba el del sistema y se cae al anterior si el MEF todavía no lo publicó. Verificado — `2027-Ingreso-Diario.csv` hoy da 404 y el flujo usa 2026. |
+| 8 | **Dependencias** | venv propio con **pyarrow** y nada más. No usa pandas: con 59 mil filas, `csv` de la biblioteca estándar más pyarrow alcanza, y el venv en Windows queda mucho más liviano. |
+
+### Lo que sigue sin resolver
+
+1. **El parquet vive en una sola máquina.** Es consecuencia de la decisión 1.
+   Si el tablero tiene que abrirse desde otra PC, hay que apuntar el destino a
+   OneDrive — la interfaz ya deja elegir la ruta, pero **OneDrive puede
+   sincronizar un archivo a medio escribir** y eso no está probado.
+2. **El bloqueo de Power BI está probado en simulacro, no contra Power BI.**
+3. **La anomalía del recaudado > PIM sigue abierta** (§4). El parquet la
+   arrastra tal cual, porque el dato del MEF es ese. D3 no se hizo.
+
+---
+
+## 9. Estructura
+
+```
+Automatizacion_MEF/
+├── Actualizar_MEF.bat           <- DOBLE CLIC ACA (Windows)
+├── PLAN.md                      este archivo
+├── requisitos.txt               pyarrow
+├── config.json                  (se genera) la ruta del parquet elegida
+├── app/
+│   ├── interfaz.py              la ventana con el boton
+│   ├── flujo.py                 orquesta todo; corre tambien sin ventana
+│   ├── descargar.py             descarga reanudable y verificada (bajar.sh en Python)
+│   ├── procesar.py              filtra Cusco, deriva columnas, escribe el parquet
+│   └── registro.py              log append-only de cortes y revisiones
+├── pruebas/
+│   └── probar_descarga.py       4 pruebas contra un servidor que imita las fallas del MEF
+├── datos/
+│   ├── crudos/                  los CSV del MEF tal como vienen (+ .meta.json del corte)
+│   └── procesados/
+│       ├── cusco_ingresos.parquet    <- lo que lee Power BI
+│       ├── LEEME_diccionario.md      las reglas de agregacion (se regenera)
+│       └── registro_cortes.csv       append-only: un bloque por corrida
+└── diagnostico/
+    ├── bajar.sh                 version bash original (no corre en Windows)
+    ├── d1_corte.txt             Last-Modified/ETag del primer archivo bajado
+    ├── d2_verificar.py          valida las tres reglas de agregacion
+    ├── d2_resultado.txt         su salida sobre el corte del 2026-11-23
+    ├── d7_sede.py               mide que es DEPARTAMENTO_EJECUTORA (sede vs SIAF)
+    └── d7_resultado.txt         su salida sobre el mismo corte
+```
+
+### Cómo se usa
+
+En Windows, doble clic en **`Actualizar_MEF.bat`**. La primera vez arma el
+entorno (tarda un par de minutos); después abre la ventana. El botón
+«Actualizar datos» hace todo: consulta qué publicó el MEF, baja si hay algo
+nuevo, filtra Cusco, reemplaza el parquet y registra el corte.
+
+Sin ventana, para una tarea programada:
+
+```bash
+python app/flujo.py                            # usa la ruta de config.json
+python app/flujo.py --parquet D:\BI\cusco.parquet
+python app/flujo.py --anio 2025
+```
+
+Las pruebas del módulo de descarga:
+
+```bash
+python pruebas/probar_descarga.py
+```
+
+> Si copias la carpeta desde Linux, **borra `.venv` antes**: el `.bat` lo
+> rearma solo, y el de Linux no sirve en Windows.
