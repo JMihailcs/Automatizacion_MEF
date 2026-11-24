@@ -18,7 +18,8 @@ import version  # noqa: E402
 # la ventana pueda abrir aunque falte pyarrow. PyInstaller suele detectar esos
 # imports, pero aca se listan explicitos: si se le escapa uno, la app falla
 # recien al apretar el boton, que es el peor momento para enterarse.
-MIOS = ["actualizar", "descargar", "flujo", "procesar", "registro", "rutas", "version"]
+MIOS = ["actualizar", "descargar", "flujo", "procesar", "registro", "rutas",
+        "stepper", "tema", "version"]
 
 recurso = None
 if sys.platform == "win32":
@@ -39,7 +40,7 @@ if sys.platform == "win32":
               VarFileInfo([VarStruct("Translation", [0x0C0A, 1200])])])
 
 a = Analysis(
-    [os.path.join(APP, "interfaz.py")],
+    [os.path.join(APP, "interfaz_qt.py")],
     pathex=[APP],
     binaries=[],
     datas=[],
@@ -47,8 +48,12 @@ a = Analysis(
     hookspath=[],
     runtime_hooks=[],
     # pyarrow 26 no necesita numpy y el resto no se usa: sacarlos ahorra ~40 MB
+    # tkinter se excluye: la ventana es Qt. PySide6-Essentials ya no trae
+    # QtWebEngine, que es lo que mas pesa.
     excludes=["pandas", "numpy", "matplotlib", "scipy", "IPython", "pytest",
-              "setuptools", "pip", "lib2to3", "pydoc_data", "tkinter.test"],
+              "setuptools", "pip", "lib2to3", "pydoc_data",
+              "tkinter", "tkinter.test", "PySide6.QtQuick", "PySide6.QtQml",
+              "PySide6.Qt3DCore", "PySide6.QtCharts", "PySide6.QtMultimedia"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

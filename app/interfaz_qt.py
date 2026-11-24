@@ -1,0 +1,525 @@
+#!/usr/bin/env python3
+"""Ventana en PySide6. El proceso se ve como un grafo de pasos que avanza.
+
+Por que Qt y no Tkinter: Tk dibuja los widgets con su propio motor y se nota
+en el foco, el scroll y el texto. Qt deja controlar cada pixel, que es lo que
+hace falta para el grafo de pasos.
+
+El trabajo pesado corre en un QThread y se comunica por senales. Si corriera
+en el hilo de la ventana, Windows la pintaria como "no responde" durante los
+minutos que toma descargar el archivo del MEF.
+"""
+import os, sys, traceback
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(RAIZ, "app"))
+
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QFont, QFontDatabase, QIcon
+from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QGridLayout,
+                               QHBoxLayout, QLabel, QMessageBox, QProgressBar,
+                               QPlainTextEdit, QPushButton, QSizePolicy,
+                               QVBoxLayout, QWidget)
+
+import actualizar, flujo, tema, version
+from stepper import Stepper
+
+
+# ----------------------------------------------------------------- hilo
+class Trabajador(QThread):
+    log = Signal(str)
+    paso = Signal(int, str, str)
+    progreso = Signal(int, int)
+    listo = Signal(dict)
+    fallo = Signal(str)
+
+    def __init__(self, destino, padre=None):
+        super().__init__(padre)
+        self.destino = destino
+
+    def run(self):
+        try:
+            r = flujo.correr(self.destino,
+                             avisar=self.log.emit,
+                             progreso=lambda h, t: self.progreso.emit(h, t),
+                             paso=lambda n, e, d: self.paso.emit(n, e, d))
+            self.listo.emit(r)
+        except ImportError as e:
+            self.fallo.emit(f"Falta una dependencia: {e}")
+        except Exception as e:
+            self.fallo.emit(f"{type(e).__name__}: {e}")
+            if os.environ.get("MEF_DEBUG"):
+                self.log.emit(traceback.format_exc())
+
+
+class Descargador(QThread):
+    progreso = Signal(int, int)
+    listo = Signal(str)
+    fallo = Signal(str)
+
+    def __init__(self, nueva, padre=None):
+        super().__init__(padre)
+        self.nueva = nueva
+
+    def run(self):
+        try:
+            self.listo.emit(actualizar.descargar(
+                self.nueva, progreso=lambda h, t: self.progreso.emit(h, t)))
+        except Exception as e:
+            self.fallo.emit(str(e))
+
+
+# --------------------------------------------------------------- piezas
+def regla():
+    f = QFrame()
+    f.setFrameShape(QFrame.Shape.HLine)
+    f.setFixedHeight(1)
+    f.setStyleSheet(f"background:{tema.LINEA}; border:none;")
+    return f
+
+
+class Metrica(QWidget):
+    """Una cifra de control: etiqueta chica arriba, numero grande abajo."""
+
+    def __init__(self, etiqueta, mono, sans, destacado=False):
+        super().__init__()
+        c = QVBoxLayout(self)
+        c.setContentsMargins(0, 0, 0, 0)
+        c.setSpacing(6)
+
+        f_et = QFont(mono, 8)
+        f_et.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.0)
+        self.et = QLabel(etiqueta.upper())
+        self.et.setFont(f_et)
+        self.et.setStyleSheet(f"color:{tema.TINTA_TENUE};")
+
+        f_val = QFont(sans, 19)
+        f_val.setWeight(QFont.Weight.DemiBold)
+        f_val.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 96)
+        self.val = QLabel("—")
+        self.val.setFont(f_val)
+        self.val.setStyleSheet(
+            f"color:{tema.AZUL if destacado else tema.TINTA};")
+
+        c.addWidget(self.et)
+        c.addWidget(self.val)
+
+    def poner(self, texto):
+        self.val.setText(texto)
+
+
+# --------------------------------------------------------------- ventana
+class Ventana(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.cfg = flujo.leer_config()
+        self.trabajador = None
+        self.nueva = None
+
+        familias = set(QFontDatabase.families())
+        self.sans = tema.primera(familias, tema.SANS)
+        self.mono = tema.primera(familias, tema.MONO)
+
+        self.setWindowTitle(f"{version.NOMBRE} · {version.VERSION}")
+        self.setMinimumSize(940, 760)
+        self.resize(1040, 880)
+        ico = os.path.join(RAIZ, "empaquetar", "icono.ico")
+        if os.path.exists(ico):
+            self.setWindowIcon(QIcon(ico))
+        self.setObjectName("raiz")
+        self.setStyleSheet(self._qss())
+
+        raiz = QVBoxLayout(self)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
+        raiz.addWidget(self._barra_superior())
+        raiz.addWidget(regla())
+        self.banda = self._banda_actualizacion()
+        raiz.addWidget(self.banda)
+        self.banda.hide()
+
+        cuerpo = QVBoxLayout()
+        cuerpo.setContentsMargins(44, 30, 44, 26)
+        cuerpo.setSpacing(0)
+        cuerpo.addWidget(self._titular())
+        cuerpo.addSpacing(26)
+        cuerpo.addWidget(regla())
+        cuerpo.addSpacing(22)
+        cuerpo.addWidget(self._grafo())
+        cuerpo.addSpacing(6)
+        cuerpo.addWidget(self._barra_avance())
+        cuerpo.addSpacing(20)
+        cuerpo.addWidget(self._resultados())
+        cuerpo.addSpacing(20)
+        cuerpo.addWidget(self._acciones())
+        cuerpo.addSpacing(18)
+        cuerpo.addWidget(regla())
+        cuerpo.addSpacing(10)
+        cuerpo.addWidget(self._registro(), 1)   # con estirado: al abrir el
+        raiz.addLayout(cuerpo)                 # registro no desborda
+
+        QTimer.singleShot(1500, self._buscar_actualizacion)
+
+    # ------------------------------------------------------------- estilo
+    def _qss(self):
+        return f"""
+        /* sin background global: pintaba un rectangulo blanco debajo de
+           cada etiqueta y se veian cajas sobre la tarjeta gris */
+        QWidget {{ color:{tema.TINTA_MED}; font-family:"{self.sans}"; }}
+        QWidget#raiz {{ background:{tema.FONDO}; }}
+        QLabel {{ background:transparent; border:none; }}
+        QPushButton#principal {{
+            background:{tema.AZUL}; color:#FFFFFF; border:none;
+            border-radius:7px; padding:13px 28px;
+            font-size:10pt; font-weight:600; letter-spacing:0.6px; }}
+        QPushButton#principal:hover  {{ background:{tema.AZUL_HOV}; }}
+        QPushButton#principal:pressed {{ background:{tema.AZUL_PRE}; }}
+        QPushButton#principal:disabled {{ background:{tema.LINEA_FUERTE}; color:#FFFFFF; }}
+        QPushButton#plano {{
+            background:transparent; color:{tema.TINTA_SUAVE};
+            border:1px solid {tema.LINEA}; border-radius:6px;
+            padding:9px 16px; font-family:"{self.mono}"; font-size:8pt;
+            letter-spacing:0.8px; }}
+        QPushButton#plano:hover {{ border-color:{tema.AZUL};
+                                   color:{tema.AZUL}; background:{tema.AZUL_SUAVE}; }}
+        QPushButton#plano:disabled {{ color:{tema.TINTA_TENUE};
+                                      border-color:{tema.LINEA}; background:transparent; }}
+        QFrame#tarjeta {{ background:{tema.FONDO_ALT};
+                          border:1px solid {tema.LINEA}; border-radius:10px; }}
+        QFrame#banda {{ background:{tema.AZUL_SUAVE};
+                        border-bottom:1px solid {tema.LINEA}; }}
+        QProgressBar {{ background:{tema.LINEA}; border:none;
+                        border-radius:2px; height:4px; text-align:center; }}
+        QProgressBar::chunk {{ background:{tema.AZUL}; border-radius:2px; }}
+        QPlainTextEdit {{ background:{tema.FONDO_ALT};
+                          border:1px solid {tema.LINEA}; border-radius:8px;
+                          padding:12px; color:{tema.TINTA_MED};
+                          font-family:"{self.mono}"; font-size:8pt;
+                          selection-background-color:{tema.AZUL_SUAVE}; }}
+        QScrollBar:vertical {{ background:transparent; width:9px; margin:4px; }}
+        QScrollBar::handle:vertical {{ background:{tema.LINEA_FUERTE};
+                                       border-radius:4px; min-height:30px; }}
+        QScrollBar::handle:vertical:hover {{ background:{tema.TINTA_TENUE}; }}
+        QScrollBar::add-line, QScrollBar::sub-line {{ height:0; }}
+        QScrollBar::add-page, QScrollBar::sub-page {{ background:transparent; }}
+        """
+
+    def _mono(self, texto, tam=8, color=None, espaciado=1.0, peso=None):
+        l = QLabel(texto)
+        f = QFont(self.mono, tam)
+        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, espaciado)
+        if peso:
+            f.setWeight(peso)
+        l.setFont(f)
+        l.setStyleSheet(f"color:{color or tema.TINTA_TENUE};")
+        return l
+
+    # ------------------------------------------------------------- bloques
+    def _barra_superior(self):
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(44, 14, 44, 14)
+        h.addWidget(self._mono("CÁMARA DE COMERCIO DEL CUSCO",
+                               color=tema.TINTA, peso=QFont.Weight.DemiBold))
+        h.addStretch(1)
+        h.addWidget(self._mono("PRESUPUESTO Y EJECUCIÓN · MEF"))
+        h.addStretch(1)
+        h.addWidget(self._mono(f"v{version.VERSION}"))
+        return w
+
+    def _titular(self):
+        w = QWidget()
+        c = QVBoxLayout(w)
+        c.setContentsMargins(0, 0, 0, 0)
+
+        # QLabel ignora line-height de CSS, asi que el titular va en dos
+        # etiquetas con separacion negativa para apretar el interlineado
+        f = QFont(self.sans, 34)
+        f.setWeight(QFont.Weight.Bold)
+        f.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 93)
+        linea1, linea2 = QLabel("INGRESOS PÚBLICOS"), QLabel("DE CUSCO")
+        for l in (linea1, linea2):
+            l.setFont(f)
+            l.setStyleSheet(f"color:{tema.TINTA};")
+            l.setContentsMargins(0, 0, 0, 0)
+        c.setSpacing(0)
+        c.addWidget(linea1)
+        c.addSpacing(-14)
+        c.addWidget(linea2)
+        c.addSpacing(14)
+
+        s = QLabel("Unidades ejecutoras registradas en Cusco. No incluye lo que "
+                   "SUNAT recauda en Cusco.")
+        s.setFont(QFont(self.sans, 10))
+        s.setStyleSheet(f"color:{tema.TINTA_SUAVE};")
+        c.addWidget(s)
+        return w
+
+    def _grafo(self):
+        self.stepper = Stepper(flujo.PASOS, self.mono, self.sans)
+        return self.stepper
+
+    def _barra_avance(self):
+        self.barra = QProgressBar()
+        self.barra.setTextVisible(False)
+        self.barra.setFixedHeight(4)
+        self.barra.setRange(0, 100)
+        self.barra.setValue(0)
+        self.barra.hide()
+        return self.barra
+
+    def _resultados(self):
+        caja = QFrame()
+        caja.setObjectName("tarjeta")
+        g = QGridLayout(caja)
+        g.setContentsMargins(26, 22, 26, 22)
+        g.setHorizontalSpacing(34)
+        g.setVerticalSpacing(16)
+
+        self.m_pia = Metrica("PIA", self.mono, self.sans)
+        self.m_pim = Metrica("PIM vigente", self.mono, self.sans, destacado=True)
+        self.m_rec = Metrica("Recaudado", self.mono, self.sans)
+        self.m_filas = Metrica("Filas de Cusco", self.mono, self.sans)
+        for i, m in enumerate((self.m_pia, self.m_pim, self.m_rec, self.m_filas)):
+            g.addWidget(m, 0, i)
+
+        self.pie_res = self._mono("ESPERANDO LA PRIMERA ACTUALIZACIÓN", tam=8)
+        g.addWidget(self.pie_res, 1, 0, 1, 4)
+        return caja
+
+    def _acciones(self):
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(16)
+
+        self.boton = QPushButton("ACTUALIZAR DATOS")
+        self.boton.setObjectName("principal")
+        self.boton.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.boton.clicked.connect(self.arrancar)
+        h.addWidget(self.boton)
+
+        col = QVBoxLayout()
+        col.setSpacing(3)
+        col.addWidget(self._mono("ARCHIVO QUE LEE POWER BI"))
+        self.lbl_ruta = QLabel(self._corta(self.cfg["parquet"]))
+        self.lbl_ruta.setFont(QFont(self.mono, 8))
+        self.lbl_ruta.setStyleSheet(f"color:{tema.TINTA};")
+        self.lbl_ruta.setToolTip(self.cfg["parquet"])
+        col.addWidget(self.lbl_ruta)
+        h.addLayout(col)
+        h.addStretch(1)
+
+        self.btn_ruta = QPushButton("CAMBIAR")
+        self.btn_ruta.setObjectName("plano")
+        self.btn_ruta.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_ruta.clicked.connect(self.elegir_ruta)
+        h.addWidget(self.btn_ruta)
+
+        self.btn_carpeta = QPushButton("ABRIR CARPETA")
+        self.btn_carpeta.setObjectName("plano")
+        self.btn_carpeta.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_carpeta.clicked.connect(self.abrir_carpeta)
+        h.addWidget(self.btn_carpeta)
+        return w
+
+    def _registro(self):
+        w = QWidget()
+        c = QVBoxLayout(w)
+        c.setContentsMargins(0, 0, 0, 0)
+        c.setSpacing(10)
+
+        fila = QHBoxLayout()
+        self.btn_log = QPushButton("▸  REGISTRO TÉCNICO")
+        self.btn_log.setObjectName("plano")
+        self.btn_log.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_log.clicked.connect(self._alternar_log)
+        fila.addWidget(self.btn_log)
+        fila.addStretch(1)
+        self.lbl_estado = self._mono("LISTO", color=tema.TINTA_SUAVE)
+        fila.addWidget(self.lbl_estado)
+        c.addLayout(fila)
+
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMinimumHeight(120)
+        self.log.setSizePolicy(QSizePolicy.Policy.Expanding,
+                               QSizePolicy.Policy.Expanding)
+        self.log.hide()
+        c.addWidget(self.log)
+        return w
+
+    def _banda_actualizacion(self):
+        f = QFrame()
+        f.setObjectName("banda")
+        h = QHBoxLayout(f)
+        h.setContentsMargins(44, 11, 44, 11)
+        self.lbl_nueva = QLabel("")
+        self.lbl_nueva.setFont(QFont(self.sans, 9))
+        self.lbl_nueva.setStyleSheet(f"color:{tema.TINTA};")
+        h.addWidget(self.lbl_nueva)
+        h.addStretch(1)
+        self.btn_nueva = QPushButton("INSTALAR")
+        self.btn_nueva.setObjectName("plano")
+        self.btn_nueva.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_nueva.clicked.connect(self._actualizar_ahora)
+        h.addWidget(self.btn_nueva)
+        b = QPushButton("AHORA NO")
+        b.setObjectName("plano")
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.clicked.connect(f.hide)
+        h.addWidget(b)
+        return f
+
+    # ------------------------------------------------------------ acciones
+    @staticmethod
+    def _corta(ruta, limite=52):
+        if len(ruta) <= limite:
+            return ruta
+        return ruta[:limite // 2 - 2] + "…" + ruta[-(limite // 2 - 1):]
+
+    def _alternar_log(self):
+        visible = self.log.isVisible()
+        self.log.setVisible(not visible)
+        self.btn_log.setText(("▸" if visible else "▾") + "  REGISTRO TÉCNICO")
+
+    def escribir(self, texto):
+        self.log.appendPlainText(texto.rstrip("\n"))
+
+    def elegir_ruta(self):
+        actual = self.cfg["parquet"]
+        ruta, _ = QFileDialog.getSaveFileName(
+            self, "¿Dónde va el .parquet que lee Power BI?", actual,
+            "Parquet (*.parquet);;Todos los archivos (*)")
+        if ruta:
+            self.cfg["parquet"] = os.path.normpath(ruta)
+            flujo.guardar_config(self.cfg)
+            self.lbl_ruta.setText(self._corta(self.cfg["parquet"]))
+            self.lbl_ruta.setToolTip(self.cfg["parquet"])
+
+    def abrir_carpeta(self):
+        carpeta = os.path.dirname(self.cfg["parquet"]) or RAIZ
+        if not os.path.isdir(carpeta):
+            QMessageBox.information(self, "Carpeta", f"Todavía no existe:\n{carpeta}")
+            return
+        if os.name == "nt":
+            os.startfile(carpeta)                   # noqa: S606
+        elif sys.platform == "darwin":
+            os.system(f'open "{carpeta}"')          # noqa: S605
+        else:
+            os.system(f'xdg-open "{carpeta}"')      # noqa: S605
+
+    def arrancar(self):
+        if self.trabajador and self.trabajador.isRunning():
+            return
+        self.boton.setEnabled(False)
+        self.btn_ruta.setEnabled(False)
+        self.stepper.reiniciar()
+        self.barra.setValue(0)
+        self.barra.hide()
+        self.log.clear()
+        self.lbl_estado.setText("TRABAJANDO")
+        self.lbl_estado.setStyleSheet(f"color:{tema.AZUL};")
+
+        self.trabajador = Trabajador(self.cfg["parquet"], self)
+        self.trabajador.log.connect(self.escribir)
+        self.trabajador.paso.connect(self.stepper.marcar)
+        self.trabajador.progreso.connect(self._avance)
+        self.trabajador.listo.connect(self._bien)
+        self.trabajador.fallo.connect(self._mal)
+        self.trabajador.start()
+
+    def _avance(self, hecho, total):
+        self.barra.show()
+        self.barra.setValue(int(100 * hecho / max(total, 1)))
+        self.stepper.detalles[1] = (f"{tema.miles(hecho/1e6)} de "
+                                    f"{tema.miles(total/1e6)} MB")
+        self.stepper.update()
+
+    def _soltar(self):
+        self.boton.setEnabled(True)
+        self.btn_ruta.setEnabled(True)
+
+    def _bien(self, r):
+        self._soltar()
+        self.barra.hide()
+        self.m_pia.poner(tema.miles(r["pia"]))
+        self.m_pim.poner(tema.miles(r["pim_vigente"]))
+        self.m_rec.poner(tema.miles(r["recaudado"]))
+        self.m_filas.poner(tema.miles(r["filas"]))
+        pie = f"CORTE DEL MEF: {r['corte']}   ·   {r['parquet']}"
+        color = tema.TINTA_SUAVE
+        if r.get("avisos"):
+            pie = "EL MEF REVISÓ MESES YA CERRADOS — VER EL REGISTRO TÉCNICO"
+            color = tema.AVISO
+        self.pie_res.setText(pie)
+        self.pie_res.setStyleSheet(f"color:{color};")
+        self.lbl_estado.setText("LISTO")
+        self.lbl_estado.setStyleSheet(f"color:{tema.OK};")
+
+    def _mal(self, msg):
+        self._soltar()
+        self.stepper.fallar()
+        self.lbl_estado.setText("FALLÓ")
+        self.lbl_estado.setStyleSheet(f"color:{tema.ERROR};")
+        self.pie_res.setText("NO SE TOCÓ EL PARQUET ANTERIOR")
+        self.pie_res.setStyleSheet(f"color:{tema.ERROR};")
+        self.escribir("\n" + msg)
+        if not self.log.isVisible():
+            self._alternar_log()
+        QMessageBox.critical(self, "No se pudo actualizar", msg)
+
+    # ------------------------------------------------------- actualizacion
+    def _buscar_actualizacion(self):
+        class Buscador(QThread):
+            encontrada = Signal(dict)
+
+            def run(self):
+                n = actualizar.hay_nueva()
+                if n:
+                    self.encontrada.emit(n)
+
+        self._buscador = Buscador(self)
+        self._buscador.encontrada.connect(self._mostrar_banda)
+        self._buscador.start()
+
+    def _mostrar_banda(self, nueva):
+        self.nueva = nueva
+        self.lbl_nueva.setText(
+            f"Hay una versión nueva: {nueva['version']}   "
+            f"(tienes la {version.VERSION})")
+        self.banda.show()
+
+    def _actualizar_ahora(self):
+        if not self.nueva:
+            return
+        if QMessageBox.question(
+                self, "Actualizar",
+                f"Se descargará la versión {self.nueva['version']} "
+                f"({self.nueva['bytes']/1e6:,.0f} MB) y el programa se cerrará "
+                f"para instalarla.\n\n¿Continuar?") != QMessageBox.StandardButton.Yes:
+            return
+        self.btn_nueva.setEnabled(False)
+        self.boton.setEnabled(False)
+        self._desc = Descargador(self.nueva, self)
+        self._desc.progreso.connect(self._avance)
+        self._desc.listo.connect(self._instalar)
+        self._desc.fallo.connect(lambda m: QMessageBox.critical(
+            self, "No se pudo actualizar", m))
+        self._desc.start()
+
+    def _instalar(self, ruta):
+        actualizar.lanzar(ruta)
+        QApplication.quit()
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName(version.NOMBRE)
+    v = Ventana()
+    v.show()
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

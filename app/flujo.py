@@ -13,10 +13,20 @@ import json, os, sys, traceback
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "app"))
 
-import descargar, registro, rutas  # noqa: E402
+import descargar, registro, rutas, tema  # noqa: E402
 
 # Instalada, la app vive en Archivos de programa y NO puede escribir ahi.
 # rutas.py decide donde va cada cosa segun ese caso. Ver su docstring.
+# Los cinco pasos, en el orden en que ocurren. La interfaz los dibuja como un
+# grafo y los va encendiendo; el nombre corto es lo que se ve bajo cada nodo.
+PASOS = [
+    ("CONSULTAR",  "qué publicó el MEF"),
+    ("DESCARGAR",  "el archivo del año"),
+    ("FILTRAR",    "Cusco, código 08"),
+    ("COMPARAR",   "contra el corte anterior"),
+    ("PUBLICAR",   "el .parquet de Power BI"),
+]
+
 CONFIG = rutas.ruta_config()
 PARQUET_POR_DEFECTO = rutas.parquet_por_defecto()
 CRUDOS = rutas.carpeta_crudos()
@@ -119,31 +129,65 @@ def _diccionario(destino, info, resumen):
     return ruta
 
 
-def correr(destino_parquet=None, avisar=print, progreso=None, anio=None):
-    """El flujo entero. Devuelve el resumen; levanta excepcion si algo falla."""
+def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
+           paso=None):
+    """El flujo entero. Devuelve el resumen; levanta excepcion si algo falla.
+
+    paso(numero, estado, detalle) se llama al entrar y al salir de cada uno de
+    los cinco PASOS. estado es "curso", "hecho" o "salteado". Sirve para que la
+    interfaz dibuje el avance; si no se pasa, no cambia nada.
+    """
     import procesar  # se importa aca para que la interfaz arranque sin pyarrow
+
+    def marcar(n, estado, detalle=""):
+        if paso:
+            paso(n, estado, detalle)
 
     rutas.asegurar()
     destino_parquet = destino_parquet or leer_config()["parquet"]
-    avisar("1/5  Consultando qué publicó el MEF...")
-    info = descargar.obtener(CRUDOS, avisar=avisar, progreso=progreso, anio=anio)
 
+    # --- 1. consultar ---------------------------------------------------
+    marcar(1, "curso")
+    avisar("1/5  Consultando qué publicó el MEF...")
+    info = descargar.archivo_vigente(anio, avisar)
+    destino_csv = os.path.join(CRUDOS, info["nombre"])
+    avisar(f"MEF publica {info['nombre']}: {info['bytes']:,} bytes, "
+           f"modificado {info['modificado']}.")
+    marcar(1, "hecho", f"{tema.miles(info['bytes']/1e6)} MB · {info['modificado'][:16]}")
+
+    # --- 2. descargar ---------------------------------------------------
+    marcar(2, "curso")
     avisar("")
-    avisar("2/5  Filtrando Cusco (código 08) del CSV completo...")
+    avisar("2/5  Descargando el archivo del MEF...")
+    al_dia = descargar.ya_esta_al_dia(destino_csv, info)
+    info["desde_cache"] = al_dia
+    if al_dia:
+        avisar("el archivo local ya es ese mismo corte: no hace falta descargar.")
+        marcar(2, "salteado", "ya estaba descargado")
+    else:
+        descargar.bajar(info, destino_csv, avisar=avisar, progreso=progreso)
+        marcar(2, "hecho", f"{tema.miles(info['bytes']/1e6)} MB verificados")
+    info["ruta"] = destino_csv
+
+    # --- 3. filtrar -----------------------------------------------------
+    marcar(3, "curso")
+    avisar("")
+    avisar("3/5  Filtrando Cusco (código 08) del CSV completo...")
     filas, lectura = procesar.leer_cusco(info["ruta"], avisar=avisar)
     avisar(f"     {lectura['filas_csv']:,} filas en el archivo, "
            f"{lectura['filas_cusco']:,} de Cusco "
            f"({100*lectura['filas_cusco']/max(lectura['filas_csv'],1):.2f} %).")
-
-    avisar("")
-    avisar("3/5  Armando la tabla y el PIM vigente acumulado...")
     tabla = procesar.armar_tabla(filas, info)
     resumen = procesar.resumir(tabla)
     resumen.update(lectura)
     resumen["corte"] = info.get("modificado", "")
     resumen["archivo"] = info.get("nombre", "")
     resumen["desde_cache"] = info.get("desde_cache", False)
+    marcar(3, "hecho", f"{tema.miles(resumen['filas'])} filas · "
+                       f"meses 1 a {resumen['mes_max']}")
 
+    # --- 4. comparar ----------------------------------------------------
+    marcar(4, "curso")
     avisar("")
     avisar("4/5  Comparando contra el corte anterior...")
     avisos = registro.revisiones(REGISTRO, resumen)
@@ -152,7 +196,11 @@ def correr(destino_parquet=None, avisar=print, progreso=None, anio=None):
     if not avisos:
         avisar("     sin revisiones hacia atrás: los meses cerrados no cambiaron.")
     resumen["avisos"] = avisos
+    marcar(4, "hecho",
+           f"{len(avisos)-1} mes(es) revisados" if avisos else "sin revisiones")
 
+    # --- 5. publicar ----------------------------------------------------
+    marcar(5, "curso")
     avisar("")
     avisar("5/5  Escribiendo el parquet (reemplazo atómico)...")
     procesar.escribir(tabla, destino_parquet, avisar=avisar)
@@ -161,6 +209,7 @@ def correr(destino_parquet=None, avisar=print, progreso=None, anio=None):
     avisar(f"     diccionario: {dicc}")
     avisar(f"     registro de cortes: {REGISTRO}")
     resumen["parquet"] = destino_parquet
+    marcar(5, "hecho", os.path.basename(destino_parquet))
     return resumen
 
 

@@ -1,1 +1,2 @@
 pyarrow
+PySide6-Essentials

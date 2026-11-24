@@ -13,7 +13,7 @@ Dos cosas que no son obvias:
     tanto en Windows como en Linux) y el boton principal se DIBUJA en un canvas
     para poder tener esquinas redondeadas, que Tk no da de fabrica.
 """
-import os, queue, sys, threading, time, traceback
+import os, queue, shutil, subprocess, sys, threading, time, traceback
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "app"))
@@ -67,6 +67,36 @@ def _acortar(ruta, limite=70):
         return ruta
     mitad = (limite - 3) // 2
     return ruta[:mitad] + "..." + ruta[-mitad:]
+
+
+def _selector_del_sistema(inicial):
+    """Devuelve una ruta elegida con el dialogo del escritorio, o None.
+
+    En Windows y macOS no hace falta: ahi Tk ya delega en el dialogo NATIVO
+    del sistema. En X11 dibuja uno propio que se ve de los anios 90, asi que
+    si el escritorio trae zenity o kdialog se usa ese. Si no hay ninguno,
+    devuelve None y el que llama cae al de Tk.
+    """
+    if os.name == "nt" or sys.platform == "darwin":
+        return None
+    carpeta = os.path.dirname(inicial) or os.path.expanduser("~")
+    nombre = os.path.basename(inicial) or "cusco_ingresos.parquet"
+    completa = os.path.join(carpeta, nombre)
+    if shutil.which("zenity"):
+        orden = ["zenity", "--file-selection", "--save",
+                 "--title=¿Dónde va el .parquet que lee Power BI?",
+                 f"--filename={completa}",
+                 "--file-filter=Parquet | *.parquet", "--file-filter=Todos | *"]
+    elif shutil.which("kdialog"):
+        orden = ["kdialog", "--getsavefilename", completa,
+                 "*.parquet|Parquet"]
+    else:
+        return None
+    try:
+        r = subprocess.run(orden, capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return (r.stdout or "").strip() or None
 
 
 def _rect_redondo(lienzo, x1, y1, x2, y2, r, **kw):
@@ -370,13 +400,15 @@ class Ventana:
         if self.corriendo:
             return
         actual = self.var_ruta.get()
-        ruta = filedialog.asksaveasfilename(
-            title="¿Dónde va el .parquet que lee Power BI?",
-            initialdir=os.path.dirname(actual) or RAIZ,
-            initialfile=os.path.basename(actual) or "cusco_ingresos.parquet",
-            defaultextension=".parquet",
-            filetypes=[("Parquet", "*.parquet"), ("Todos", "*.*")],
-            confirmoverwrite=False)
+        ruta = _selector_del_sistema(actual)
+        if ruta is None:
+            ruta = filedialog.asksaveasfilename(
+                title="¿Dónde va el .parquet que lee Power BI?",
+                initialdir=os.path.dirname(actual) or RAIZ,
+                initialfile=os.path.basename(actual) or "cusco_ingresos.parquet",
+                defaultextension=".parquet",
+                filetypes=[("Parquet", "*.parquet"), ("Todos", "*.*")],
+                confirmoverwrite=False)
         if ruta:
             self.var_ruta.set(os.path.normpath(ruta))
             self.lbl_ruta.configure(text=_acortar(self.var_ruta.get()))

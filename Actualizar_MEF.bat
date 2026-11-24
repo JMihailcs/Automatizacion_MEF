@@ -28,7 +28,7 @@ echo Entorno listo.
 echo.
 
 :correr
-"%PY%" app\interfaz.py
+"%PY%" app\interfaz_qt.py
 if errorlevel 1 goto :falla_app
 exit /b 0
 

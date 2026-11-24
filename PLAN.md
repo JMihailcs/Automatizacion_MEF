@@ -445,7 +445,10 @@ Automatizacion_MEF/
 ├── requisitos.txt               pyarrow
 ├── config.json                  (se genera) la ruta del parquet elegida
 ├── app/
-│   ├── interfaz.py              la ventana con el boton
+│   ├── interfaz_qt.py           la ventana (PySide6) <- la que se usa
+│   ├── stepper.py               el grafo de pasos, dibujado con QPainter
+│   ├── tema.py                  paleta y tipografias: todo el aspecto sale de aca
+│   ├── interfaz_tk.py           la ventana vieja en Tkinter, de respaldo
 │   ├── flujo.py                 orquesta todo; corre tambien sin ventana
 │   ├── descargar.py             descarga reanudable y verificada (bajar.sh en Python)
 │   ├── procesar.py              filtra Cusco, deriva columnas, escribe el parquet
@@ -545,7 +548,50 @@ verificación de la descarga.
 
 ---
 
-## 11. Lo que viene: gastos
+## 11. La interfaz
+
+Es **PySide6**, no Tkinter. Tk dibuja los widgets con su propio motor y se nota
+en el foco, el scroll y el texto; Qt deja controlar cada pixel, que es lo que
+hace falta para el grafo de pasos.
+
+El proceso se muestra como un **grafo de cinco nodos que se encienden al
+avanzar**, con la lógica del seguimiento de un envío: en todo momento se ve
+qué quedó atrás, qué está pasando y qué falta.
+
+```
+CONSULTAR → DESCARGAR → FILTRAR → COMPARAR → PUBLICAR
+```
+
+Los pasos están declarados en `flujo.PASOS` y `flujo.correr()` los reporta por
+el callback `paso(numero, estado, detalle)`. **La interfaz no interpreta el
+texto del registro**, que sería frágil: recibe eventos. Un nodo puede quedar
+`pendiente`, `curso`, `hecho`, `salteado` (no hizo falta: el archivo ya estaba
+descargado) o `falla`.
+
+### Colores
+
+Muestreados del logo de la Cámara: el navy es **`#070734`**, con tonos medios
+`#121247` y `#6F6F8E`. Ese navy es demasiado oscuro para marcar «esto está
+pasando ahora» — sobre blanco se lee casi como negro —, así que queda como
+tinta de los titulares y el acento interactivo es `#2A2AA8`: la misma familia,
+con luz, corrida apenas hacia el cian para que lea como azul y no como violeta.
+
+Todo el aspecto sale de `app/tema.py`. Cambiar un color es tocar un token.
+
+### Lo que falta
+
+- **El registro técnico todavía escribe los miles con coma** (`1,018,898`).
+  Las cifras grandes de la tarjeta ya usan punto, que es lo correcto en
+  español, vía `tema.miles()`. Falta barrer los mensajes de
+  `descargar.py` y `procesar.py`.
+- **La ventana Qt no se probó en Windows.** Se diseñó mirando capturas que la
+  propia app genera con `widget.grab()`, que funciona sin servidor gráfico.
+- **PySide6 engorda el instalador.** Son unos 250 MB en disco antes de
+  comprimir, sobre los 170 MB de pyarrow.
+
+---
+
+## 12. Lo que viene: gastos
 
 El tablero va a incluir también el **gasto** público de Cusco. El dataset
 paralelo existe y las URLs siguen el mismo patrón. Medido el 2026-11-24:
