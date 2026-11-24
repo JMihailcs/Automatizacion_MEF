@@ -449,9 +449,20 @@ Automatizacion_MEF/
 │   ├── flujo.py                 orquesta todo; corre tambien sin ventana
 │   ├── descargar.py             descarga reanudable y verificada (bajar.sh en Python)
 │   ├── procesar.py              filtra Cusco, deriva columnas, escribe el parquet
-│   └── registro.py              log append-only de cortes y revisiones
+│   ├── registro.py              log append-only de cortes y revisiones
+│   ├── rutas.py                 donde va cada archivo segun instalada o no
+│   ├── version.py               VERSION y REPO: unica fuente de verdad
+│   └── actualizar.py            busca versiones nuevas en GitHub Releases
+├── empaquetar/
+│   ├── LEEME.md                 como compilar y publicar (leer esto primero)
+│   ├── MefCusco.spec            receta de PyInstaller
+│   ├── instalador.iss           script de Inno Setup
+│   ├── construir.ps1            un comando: empaqueta y compila el instalador
+│   ├── Construir.bat            lo anterior, con doble clic
+│   └── icono.ico
 ├── pruebas/
-│   └── probar_descarga.py       4 pruebas contra un servidor que imita las fallas del MEF
+│   ├── probar_descarga.py       4 pruebas contra un servidor que imita las fallas del MEF
+│   └── probar_actualizacion.py  12 pruebas del buscador de actualizaciones
 ├── datos/
 │   ├── crudos/                  los CSV del MEF tal como vienen (+ .meta.json del corte)
 │   └── procesados/
@@ -490,3 +501,82 @@ python pruebas/probar_descarga.py
 
 > Si copias la carpeta desde Linux, **borra `.venv` antes**: el `.bat` lo
 > rearma solo, y el de Linux no sirve en Windows.
+
+---
+
+## 10. Distribución y actualizaciones
+
+La app se instala en la máquina destino con un instalador propio y se
+actualiza sola desde GitHub. El detalle operativo está en
+**`empaquetar/LEEME.md`**; acá queda solo por qué es así.
+
+| Decisión | Por qué |
+|---|---|
+| **PyInstaller `--onedir` + Inno Setup** | `--onefile` descomprime todo en una carpeta temporal en cada arranque y los antivirus lo marcan mucho más seguido. |
+| **Se compila en Windows** | PyInstaller no cruza plataformas. Desde Linux se escriben el `.spec` y el `.iss`, pero el `.exe` se genera allá. |
+| **No se usa el Python «embebible»** | No trae tkinter. Para una app con ventana obligaría a copiar a mano las DLL de Tcl/Tk. |
+| **Actualización = bajar el instalador y correrlo** | Windows mantiene el `.exe` bloqueado mientras corre: no puede sobreescribirse a sí mismo. Inno cierra, reemplaza y vuelve a abrir. |
+| **`AppId` con GUID fijo** | Es lo que hace que una versión nueva se instale *encima* y no aparezca dos veces en «Aplicaciones instaladas». |
+| **Repositorio público** | Uno privado obligaría a repartir un token de GitHub dentro de cada instalación, o sea a filtrarlo. |
+
+### El bug que solo aparece instalada
+
+Instalada, la app vive en Archivos de programa, que es de **solo lectura** para
+el usuario. El código escribía `config.json`, los CSV crudos y el registro
+junto al script, lo que falla ahí por permisos. `app/rutas.py` resuelve dónde
+va cada cosa según el caso:
+
+| | Desde el código | Instalada |
+|---|---|---|
+| `config.json` | la carpeta del proyecto | `%APPDATA%\MefCusco` |
+| CSV crudos y registro | la carpeta del proyecto | `%LOCALAPPDATA%\MefCusco` |
+| el `.parquet` | `datos/procesados/` | `Documentos\MefCusco` |
+
+El parquet va a Documentos a propósito: es el archivo que alguien tiene que
+encontrar para apuntarle Power BI.
+
+### Sin probar
+
+Nada de `empaquetar/` pudo probarse: se escribió desde Linux, donde no hay
+PyInstaller para Windows, ni Inno Setup, ni PowerShell. **La primera
+compilación hay que hacerla con tiempo.** Lo que sí está probado, con pruebas
+que corren en cualquier plataforma, es cuándo la app decide actualizarse y la
+verificación de la descarga.
+
+---
+
+## 11. Lo que viene: gastos
+
+El tablero va a incluir también el **gasto** público de Cusco. El dataset
+paralelo existe y las URLs siguen el mismo patrón. Medido el 2026-11-24:
+
+| Archivo | Tamaño | Última modificación |
+|---|---|---|
+| `2026-Gasto-Diario.csv` | **9.376.133.279 B (9,4 GB)** | 24 nov 2026, 13:40 |
+| `2026-Gasto-Mensual.csv` | 8.618.616.802 B (8,6 GB) | 2 nov 2026 |
+| *(referencia)* `2026-Ingreso-Diario.csv` | 390.014.176 B | 24 nov 2026, 14:01 |
+
+> **El gasto pesa 24 veces más que el ingreso, y eso rompe el diseño actual.**
+
+A la velocidad medida contra este servidor (1,4 a 3 MB/s), 9,4 GB son **entre
+50 minutos y casi 2 horas** de descarga. Tres consecuencias:
+
+1. **No puede ser «apretá el botón y esperá».** Tiene que poder cortarse y
+   seguir después. La descarga ya reanuda entre corridas, así que la base
+   está; falta la decisión de producto.
+2. **La regeneración diaria puede arruinar la descarga.** El MEF regenera el
+   archivo todos los días alrededor de las 13:40-14:00 UTC. Si la descarga
+   cruza ese momento, el ETag cambia, no se puede reanudar y hay que empezar
+   de cero (ver §10 y `app/descargar.py`). Hay que elegir una hora segura.
+3. **9,4 GB de caché en disco**, más lo que ocupe el filtrado.
+
+Antes de escribir una línea hay que medir, igual que se hizo con ingresos:
+el esquema de columnas (el gasto tiene `MONTO_CERTIFICADO`,
+`MONTO_COMPROMETIDO`, `MONTO_DEVENGADO`, `MONTO_GIRADO`, que ingresos no
+tiene), si `DEPARTAMENTO_EJECUTORA` significa lo mismo, y **si la regla del PIM
+acumulado también vale para gasto** — es plausible, pero plausible no es
+medido. Nada de esto está verificado todavía.
+
+El nombre de la app ya está generalizado a **MEF Cusco** justamente por esto:
+renombrar después de la primera instalación significa `AppId` distinto, entrada
+duplicada en «Aplicaciones instaladas» y migrar las rutas de datos.
