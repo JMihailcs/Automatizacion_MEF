@@ -11,6 +11,8 @@ produciria un parquet incompleto sin dar error:
      archivo nuevo al cuerpo del viejo y el tamanio final CUADRARIA
   C  el servidor ignora Range y manda el archivo completo: anexar corromperia
   D  el servidor manda menos bytes de los que declara: hay que abortar
+  E  la conexion se corta una y otra vez pero la descarga AVANZA: no hay que
+     rendirse. Es el caso de una red intermitente bajando 9,5 GB de gasto.
 
   python pruebas/probar_descarga.py
 """
@@ -35,6 +37,7 @@ class Servidor:
         self.colgar_una_vez = False
         self.ignorar_range = False
         self.recortar = 0           # bytes a mandar de menos
+        self.cortar_cada = 0        # bytes antes de cortar la conexion de golpe
         self.pedidos = []
         padre = self
 
@@ -73,6 +76,13 @@ class Servidor:
                     self.wfile.write(trozo[:len(trozo) // 2])
                     self.wfile.flush()
                     time.sleep(descargar.ESPERA * 3)   # mudo, sin cerrar
+                    return
+                if padre.cortar_cada:
+                    # manda un pedazo y corta la conexion sin avisar, como una
+                    # red que se cae: la proxima vez se reanuda desde ahi
+                    self.wfile.write(trozo[:padre.cortar_cada])
+                    self.wfile.flush()
+                    self.close_connection = True
                     return
                 if padre.recortar:
                     self.wfile.write(trozo[:-padre.recortar])
@@ -158,7 +168,8 @@ def correr():
         print("\nD  el servidor manda menos bytes de los que declara")
         limpiar()
         srv.recortar = 500_000
-        descargar.INTENTOS = 2
+        descargar.SIN_AVANCE = 2
+        descargar.ESPERA_MIN = 0
         info = descargar.cabecera_remota("x.bin")
         try:
             descargar.bajar(info, DEST, avisar=lambda t: None)
@@ -166,9 +177,29 @@ def correr():
         except RuntimeError as e:
             revisar("aborta en vez de dar por buena una descarga corta",
                     "incompleta" in str(e))
-            print(f"         mensaje: {str(e)[:78]}...")
+            print(f"         mensaje: {str(e).splitlines()[0][:76]}...")
+        descargar.SIN_AVANCE = 12
+        descargar.ESPERA_MIN = 5
         srv.recortar = 0
-        descargar.INTENTOS = 20
+
+        # ---------- E: red intermitente, pero con avance ----------
+        print("\nE  la conexion se corta todo el tiempo pero la descarga avanza")
+        limpiar()
+        srv.cortar_cada = 120_000          # se cae cada 120 KB
+        descargar.ESPERA_MIN = 0           # sin esperas, para que la prueba corra
+        srv.pedidos.clear()
+        info = descargar.cabecera_remota("x.bin")
+        descargar.bajar(info, DEST, avisar=lambda t: None)
+        datos = open(DEST, "rb").read()
+        revisar("termina igual, pese a cortarse muchas veces",
+                sha(datos) == sha(NUEVO),
+                f"({len(srv.pedidos)} conexiones para {len(NUEVO):,} bytes)")
+        revisar("no se rindio por cantidad de cortes",
+                len(srv.pedidos) > descargar.SIN_AVANCE,
+                f"(hubo {len(srv.pedidos)} cortes, el tope de SEGUIDOS sin avanzar "
+                f"es {descargar.SIN_AVANCE})")
+        srv.cortar_cada = 0
+        descargar.ESPERA_MIN = 5
 
     finally:
         srv.cerrar()
@@ -180,7 +211,7 @@ def correr():
     if fallos:
         print(f"FALLARON {len(fallos)}: " + ", ".join(fallos))
         return 1
-    print("las 4 pruebas pasan.")
+    print("las 5 pruebas pasan.")
     return 0
 
 

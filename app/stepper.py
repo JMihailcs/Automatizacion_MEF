@@ -23,7 +23,15 @@ from PySide6.QtWidgets import QWidget
 import tema
 
 RADIO = 17
-ALTO = 108
+ANILLO = 6        # cuanto sobresale el anillo de progreso del circulo
+GROSOR = 3.5      # ancho del trazo del anillo
+# El centro baja lo suficiente para que entre entero lo mas alto que se dibuja
+# alrededor del circulo: el anillo de progreso (ANILLO + medio GROSOR, mas el
+# remate redondo del arco) y el halo que late, que crece hasta 11 px. Con menos
+# margen el arco se corta plano contra el borde de arriba.
+HALO_MAX = 11
+MARGEN_SUP = RADIO + max(ANILLO + GROSOR * 2, HALO_MAX + 2)
+ALTO = 122
 
 
 class Stepper(QWidget):
@@ -106,7 +114,7 @@ class Stepper(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
         xs = self._centros()
-        y = RADIO + 6
+        y = int(MARGEN_SUP)
 
         # --- las lineas van primero, por debajo de los circulos ---
         for i in range(len(xs) - 1):
@@ -136,13 +144,13 @@ class Stepper(QWidget):
             p.drawEllipse(caja.adjusted(-crece, -crece, crece, crece))
         elif estado == "curso":
             # anillo de progreso: canaleta completa y encima el arco recorrido
-            anillo = caja.adjusted(-6, -6, 6, 6)
+            anillo = caja.adjusted(-ANILLO, -ANILLO, ANILLO, ANILLO)
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(tema.LINEA), 3.5, Qt.PenStyle.SolidLine,
+            p.setPen(QPen(QColor(tema.LINEA), GROSOR, Qt.PenStyle.SolidLine,
                           Qt.PenCapStyle.FlatCap))
             p.drawEllipse(anillo)
             if avance > 0:
-                p.setPen(QPen(QColor(tema.AZUL), 3.5, Qt.PenStyle.SolidLine,
+                p.setPen(QPen(QColor(tema.AZUL), GROSOR, Qt.PenStyle.SolidLine,
                               Qt.PenCapStyle.RoundCap))
                 # Qt mide en 1/16 de grado; 90° es arriba y el span negativo
                 # hace que gire en sentido horario, como un reloj
@@ -182,7 +190,7 @@ class Stepper(QWidget):
     def _texto(self, p, x, i, nombre):
         estado = self.estados[i]
         ancho = self.width() / len(self.pasos)
-        caja = QRectF(x - ancho / 2, RADIO * 2 + 18, ancho, 16)
+        caja = QRectF(x - ancho / 2, MARGEN_SUP + RADIO + 12, ancho, 16)
 
         fuerte = estado in ("curso", "falla")
         f = QFont(self.f_etiqueta)
@@ -202,5 +210,5 @@ class Stepper(QWidget):
         if self.detalles[i]:
             p.setFont(self.f_detalle)
             p.setPen(QColor(tema.TINTA_TENUE))
-            p.drawText(QRectF(x - ancho / 2, RADIO * 2 + 36, ancho, 16),
+            p.drawText(QRectF(x - ancho / 2, MARGEN_SUP + RADIO + 30, ancho, 16),
                        Qt.AlignmentFlag.AlignCenter, self.detalles[i])

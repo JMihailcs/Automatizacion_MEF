@@ -30,7 +30,10 @@ from stepper import Stepper
 class Trabajador(QThread):
     log = Signal(str)
     paso = Signal(int, str, str)
-    progreso = Signal(int, int)
+    # object y no int: Signal(int) mapea al int de C++, de 32 bits, y el
+    # archivo de gasto son 9,5 GB. Con int, 9.491.964.776 llega como
+    # 902.030.184 y el avance se vuelve negativo al pasar los 2 GB.
+    progreso = Signal(object, object)
     listo = Signal(dict)
     fallo = Signal(str)
     cancelado = Signal()
@@ -59,7 +62,7 @@ class Trabajador(QThread):
 
 
 class Descargador(QThread):
-    progreso = Signal(int, int)
+    progreso = Signal(object, object)   # ver la nota de Trabajador.progreso
     listo = Signal(str)
     fallo = Signal(str)
 
@@ -530,6 +533,7 @@ class Ventana(QWidget):
 
     def _avance(self, hecho, total):
         self.barra.show()
+        hecho, total = int(hecho), int(total)
         frac = hecho / max(total, 1)
         self.barra.setValue(int(100 * frac))
         self.stepper.detalles[1] = (f"{tema.miles(hecho/1e6)} de "

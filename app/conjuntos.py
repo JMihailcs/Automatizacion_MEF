@@ -123,8 +123,8 @@ INGRESO = Conjunto(
 GASTO = Conjunto(
     clave="gasto",
     titulo="GASTO PÚBLICO\nEN CUSCO",
-    subtitulo="Gasto ejecutado por entidades de Cusco o dirigido a Cusco "
-              "(DEPARTAMENTO_META), incluso si lo ejecuta una entidad de Lima.",
+    subtitulo="Gasto de las unidades ejecutoras registradas en Cusco, igual "
+              "que ingresos.",
     patron="{anio}-Gasto-Diario.csv",
     columnas=COLUMNAS_GASTO,
     col_ano="ANO_EJE", col_mes="MES_EJE",
@@ -133,7 +133,12 @@ GASTO = Conjunto(
             "MONTO_DEVENGADO", "MONTO_GIRADO"],
     principal="MONTO_DEVENGADO", etiqueta_principal="Devengado",
     mes_apertura=0,
-    cols_depto=["DEPARTAMENTO_EJECUTORA", "DEPARTAMENTO_META"],
+    # Decidido: igual que ingreso, solo por la ejecutora. DEPARTAMENTO_META
+    # igual viaja al parquet como una columna mas, asi que el tablero puede
+    # ver a que departamento apunta cada gasto; lo que queda fuera del corte
+    # es el gasto dirigido a Cusco ejecutado por entidades de otro
+    # departamento (ANA, SERNANP, MIDIS). Ver PLAN.md §12.
+    cols_depto=["DEPARTAMENTO_EJECUTORA"],
     parquet="cusco_gastos.parquet",
 )
 

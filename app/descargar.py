@@ -25,10 +25,24 @@ from cancelar import Cancelado, revisar
 
 BASE = "https://fs.datosabiertos.mef.gob.pe/datastorefiles/"
 AGENTE = "automatizacion-mef/1.0 (Camara de Comercio del Cusco)"
-ESPERA = 30        # segundos sin recibir un byte antes de cortar la conexion
-INTENTOS = 20
-TROZO = 1 << 20    # cuanto se pide por lectura
-AVISO_CADA = 1 << 20   # cada cuanto se informa el avance
+ESPERA = 30          # segundos sin recibir un byte antes de cortar la conexion
+SIN_AVANCE = 12      # intentos SEGUIDOS sin bajar un solo byte antes de rendirse
+ESPERA_MIN = 5       # primera espera entre reintentos
+ESPERA_MAX = 120     # tope de la espera, que crece al doble cada fallo
+TROZO = 1 << 20      # cuanto se pide por lectura
+AVISO_CADA = 1 << 20 # cada cuanto se informa el avance
+
+
+def _dormir(segundos, cancelado=None):
+    """Espera, pero atendiendo la cancelacion: con la red caida la espera
+    llega a dos minutos y el usuario no puede quedarse sin poder cortar."""
+    fin = time.monotonic() + segundos
+    while True:
+        revisar(cancelado)
+        resta = fin - time.monotonic()
+        if resta <= 0:
+            return
+        time.sleep(min(0.5, resta))
 
 
 def _abrir(url, cabeceras=None, metodo="GET"):
@@ -38,8 +52,27 @@ def _abrir(url, cabeceras=None, metodo="GET"):
     return urllib.request.urlopen(req, timeout=ESPERA)
 
 
-def cabecera_remota(nombre):
-    """HEAD: cuanto pesa y de cuando es. Un segundo, contra 371 MB."""
+def cabecera_remota(nombre, intentos=4, avisar=None, cancelado=None):
+    """HEAD: cuanto pesa y de cuando es. Un segundo, contra cientos de MB.
+
+    Reintenta: con una conexion intermitente, que la red este caida justo en
+    este instante no es razon para abortar toda la corrida.
+    """
+    for intento in range(1, intentos + 1):
+        try:
+            return _cabecera(nombre)
+        except urllib.error.HTTPError:
+            raise                      # 404 y demas son respuestas, no fallas de red
+        except (urllib.error.URLError, OSError, TimeoutError) as e:
+            if intento == intentos:
+                raise
+            if avisar:
+                avisar(f"sin conexion al consultar el MEF ({type(e).__name__}); "
+                       f"reintento {intento}/{intentos - 1}...")
+            _dormir(ESPERA_MIN * intento, cancelado)
+
+
+def _cabecera(nombre):
     with _abrir(BASE + nombre, metodo="HEAD") as r:
         h = r.headers
         crudo = h.get("Last-Modified") or ""
@@ -65,7 +98,7 @@ def archivo_vigente(anio=None, avisar=print, patron="{anio}-Ingreso-Diario.csv")
     for candidato in (anio, anio - 1):
         nombre = patron.format(anio=candidato)
         try:
-            info = cabecera_remota(nombre)
+            info = cabecera_remota(nombre, avisar=avisar)
             if info["bytes"]:
                 if candidato != anio:
                     avisar(f"AVISO: {anio} aun no esta publicado; se usa {candidato}.")
@@ -135,7 +168,13 @@ def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
         os.remove(destino)
     _guardar_meta(destino, info, completo=False)
 
-    for intento in range(1, INTENTOS + 1):
+    # Se cuentan los intentos SEGUIDOS que no bajaron un solo byte, no los
+    # intentos totales. Con una conexion intermitente eso es lo que importa:
+    # una descarga de 9,5 GB puede cortarse cincuenta veces y estar avanzando
+    # perfectamente. Rendirse por numero total de cortes la condenaria.
+    fallidos = 0
+    previo = -1
+    while True:
         ya = os.path.getsize(destino) if os.path.exists(destino) else 0
         if ya == total:
             break
@@ -144,9 +183,14 @@ def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
                    f"({total:,} B): se baja de cero.")
             os.remove(destino)
             ya = 0
-        if intento > 1 or ya:
-            avisar(f"intento {intento}/{INTENTOS}: {ya:,} de {total:,} bytes "
-                   f"({100*ya//max(total,1)} %)")
+        if ya > previo:
+            fallidos = 0               # hubo avance: el contador vuelve a cero
+        previo = ya
+        if fallidos >= SIN_AVANCE:
+            break
+        if fallidos or ya:
+            avisar(f"{ya:,} de {total:,} bytes ({100*ya//max(total,1)} %)"
+                   + (f" · {fallidos} intento(s) seguidos sin avanzar" if fallidos else ""))
         try:
             cab = {"Range": f"bytes={ya}-",
                    "If-Range": f'"{info["etag"]}"'} if ya else None
@@ -155,8 +199,10 @@ def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
                 if ya and r.status != 206:
                     # 200 a un pedido con Range significa "el archivo cambio" o
                     # "no soporto Range". En los dos casos anexar corromperia.
-                    avisar("el servidor devolvio el archivo completo y no el tramo "
-                           "pedido (cambio el corte): se reinicia la descarga.")
+                    avisar("ATENCION: el MEF republico el archivo mientras se "
+                           "descargaba, asi que lo bajado ya no sirve y se "
+                           "empieza de cero. El MEF regenera cerca de las "
+                           "13:40 UTC; conviene no cruzar esa hora.")
                     ya, modo = 0, "wb"
                 with open(destino, modo) as f:
                     # read1 y NO read: read(TROZO) espera el trozo COMPLETO, asi
@@ -184,14 +230,20 @@ def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
             raise
         except (urllib.error.URLError, OSError, TimeoutError) as e:
             # incluye el socket estancado: la lectura vence a los ESPERA segundos
-            avisar(f"conexion cortada o estancada ({type(e).__name__}: {e}). Se reanuda.")
-            time.sleep(5)
+            fallidos += 1
+            espera = min(ESPERA_MIN * 2 ** (fallidos - 1), ESPERA_MAX)
+            avisar(f"conexion cortada o estancada ({type(e).__name__}). "
+                   f"Reintento en {espera} s.")
+            _dormir(espera, cancelado)
 
     final = os.path.getsize(destino) if os.path.exists(destino) else 0
     if final != total:
         raise RuntimeError(
-            f"descarga incompleta: {final:,} de {total:,} bytes tras {INTENTOS} "
-            f"intentos. NO se procesa: un CSV truncado da menos filas sin dar error.")
+            f"descarga incompleta: {final:,} de {total:,} bytes "
+            f"({100*final//max(total,1)} %) tras {SIN_AVANCE} intentos seguidos sin "
+            f"avanzar. NO se procesa: un CSV truncado da menos filas sin dar error.\n"
+            f"Lo descargado queda en disco: al volver la conexion, el botón "
+            f"reanuda desde ahí.")
     _guardar_meta(destino, info, completo=True)
     avisar(f"descarga completa y verificada: {final:,} bytes.")
     return info

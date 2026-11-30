@@ -616,19 +616,39 @@ Dos de esas diferencias son trampas:
 ingreso no existe. Aplicar la regla de ingreso («PIA solo en enero») a gasto
 devuelve **cero**, en silencio.
 
-**`DEPARTAMENTO_META` cambia qué significa «Cusco».** Difiere de
-`DEPARTAMENTO_EJECUTORA` en el **9,52 %** de las filas de la muestra. Hay gasto
-dirigido a Cusco ejecutado desde Lima: Autoridad Nacional del Agua, SERNANP,
-MIDIS/FONCODES. Filtrar gasto solo por ejecutora, como se hace con ingreso,
-**dejaría todo eso afuera**.
+**`DEPARTAMENTO_META` existe y difiere de `DEPARTAMENTO_EJECUTORA`** en el
+**9,52 %** de las filas de la muestra. Hay gasto dirigido a Cusco ejecutado
+desde Lima: Autoridad Nacional del Agua, SERNANP, MIDIS/FONCODES. Es justo el
+campo que §4 dice que no existe para ingreso: para gasto sí se puede saber a
+dónde apunta la plata.
 
-> Es justo el campo que §4 dice que no existe para ingreso. Para gasto sí se
-> puede saber a dónde apunta la plata.
+> **Decidido: el filtro es solo `DEPARTAMENTO_EJECUTORA`**, igual que ingreso,
+> porque es lo que se pidió. Queda consciente que eso **deja fuera el gasto
+> dirigido a Cusco ejecutado por entidades de otro departamento**.
 
-Por eso el filtro de gasto acepta **cualquiera de las dos** columnas, y el
-parquet trae una columna derivada `CUSCO_POR` con tres valores — `ejecutora`,
-`meta` o `ambos` — para que el tablero pueda separarlos. Perder esa distinción
-en el filtro sería irreversible; dejarla como dimensión no cuesta nada.
+`DEPARTAMENTO_META` igual viaja al parquet como una columna más —es una de las
+63—, así que el tablero puede ver a qué departamento apunta cada gasto del
+corte. Lo que no está es el gasto cuya ejecutora vive fuera de Cusco. Si en
+algún momento se quiere, cambiar `cols_depto` en `app/conjuntos.py` lo
+reincorpora y vuelve a aparecer la columna derivada `CUSCO_POR`.
+
+### Dos bugs que solo aparecen con gasto
+
+**El progreso desbordaba a 32 bits.** `Signal(int, int)` de Qt mapea al `int`
+de C++, de 32 bits. El archivo de gasto son 9.491.964.776 bytes: llegaban como
+902.030.184, y pasados los 2 GB el avance se volvía negativo
+(`-2.040 de 902 MB`). Además lanzaba un `OverflowError` en cada emisión, o sea
+unas diez mil veces por descarga. Con ingreso (390 MB) nunca se vio. Las
+señales ahora son `Signal(object, object)`.
+
+**Los reintentos no aguantaban una conexión intermitente.** Eran 20 intentos
+con 5 segundos de espera fija; como sin red el fallo es instantáneo, los 20 se
+quemaban en 100 segundos y abortaba. Ahora se cuentan los intentos **seguidos
+sin bajar un solo byte** (12), la espera **crece al doble** hasta 2 minutos, y
+cualquier avance reinicia el contador. Son unos 17 minutos de tolerancia a un
+corte, y una descarga que se corte cien veces pero avance termina igual.
+Probado en `pruebas/probar_descarga.py` (prueba E): 18 cortes, descarga
+completa.
 
 ### Lo que falta, y es lo importante
 
@@ -643,7 +663,12 @@ en el filtro sería irreversible; dejarla como dimensión no cuesta nada.
    natural, escritura del parquet), **no la semántica**.
 3. **La descarga de 9,4 GB sigue sin resolver como producto.** A la velocidad
    medida son entre 50 minutos y 2 horas, y el MEF regenera el archivo cerca de
-   las 13:40 UTC: si la descarga cruza ese momento, el ETag cambia, no se puede
-   reanudar y hay que empezar de cero. La interfaz ya avisa del peso y el nodo
-   de descarga muestra el porcentaje, pero **falta decidir la hora segura** y
-   si conviene dejarla corriendo desatendida.
+   las 13:40-13:55 UTC: si la descarga cruza ese momento, el ETag cambia, no se
+   puede reanudar y hay que empezar de cero. La interfaz avisa del peso, el
+   nodo de descarga muestra el porcentaje en un anillo y hay un botón CANCELAR,
+   pero **falta decidir la hora segura**.
+   > Conviene arrancar **justo después** de la regeneración, no antes: así la
+   > descarga tiene casi 24 horas de margen antes de que el archivo cambie.
+4. **La descarga sobrevive a los cortes de red y al cierre del programa.** Lo
+   bajado queda en disco con su ETag en un `.meta.json` al lado; al volver a
+   presionar el botón reanuda desde ahí. Solo se pierde si el MEF republica.
