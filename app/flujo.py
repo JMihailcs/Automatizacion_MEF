@@ -15,6 +15,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "app"))
 
 import conjuntos, descargar, registro, rutas, tema  # noqa: E402
+from cancelar import Cancelado, revisar  # noqa: E402
 
 # Los cinco pasos, en el orden en que ocurren. La interfaz los dibuja como un
 # grafo y los va encendiendo; el nombre corto es lo que se ve bajo cada nodo.
@@ -166,7 +167,7 @@ def _diccionario(destino, info, resumen, conjunto):
 
 # ------------------------------------------------------------------- flujo
 def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
-           paso=None, conjunto=None):
+           paso=None, conjunto=None, cancelado=None):
     """El flujo entero. Devuelve el resumen; levanta excepcion si algo falla.
 
     paso(numero, estado, detalle) se llama al entrar y al salir de cada uno de
@@ -203,7 +204,8 @@ def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
         avisar("el archivo local ya es ese mismo corte: no hace falta descargar.")
         marcar(2, "salteado", "ya estaba descargado")
     else:
-        descargar.bajar(info, destino_csv, avisar=avisar, progreso=progreso)
+        descargar.bajar(info, destino_csv, avisar=avisar, progreso=progreso,
+                        cancelado=cancelado)
         marcar(2, "hecho", f"{tema.miles(info['bytes']/1e6)} MB verificados")
     info["ruta"] = destino_csv
 
@@ -211,7 +213,8 @@ def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
     marcar(3, "curso")
     avisar("")
     avisar("3/5  Filtrando Cusco (código 08) del CSV completo...")
-    filas, lectura = procesar.leer_cusco(info["ruta"], conjunto, avisar=avisar)
+    filas, lectura = procesar.leer_cusco(info["ruta"], conjunto, avisar=avisar,
+                                        cancelado=cancelado)
     avisar(f"     {lectura['filas_csv']:,} filas en el archivo, "
            f"{lectura['filas_cusco']:,} de Cusco "
            f"({100*lectura['filas_cusco']/max(lectura['filas_csv'],1):.2f} %).")
@@ -238,6 +241,7 @@ def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
            f"{len(avisos)-1} mes(es) revisados" if avisos else "sin revisiones")
 
     # --- 5. publicar ----------------------------------------------------
+    revisar(cancelado)   # ultimo punto de salida: despues ya se escribe
     marcar(5, "curso")
     avisar("")
     avisar("5/5  Escribiendo el parquet (reemplazo atómico)...")

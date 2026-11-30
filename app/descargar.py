@@ -21,6 +21,8 @@ import email.utils
 import datetime, json, os, time
 import urllib.error, urllib.request
 
+from cancelar import Cancelado, revisar
+
 BASE = "https://fs.datosabiertos.mef.gob.pe/datastorefiles/"
 AGENTE = "automatizacion-mef/1.0 (Camara de Comercio del Cusco)"
 ESPERA = 30        # segundos sin recibir un byte antes de cortar la conexion
@@ -121,7 +123,7 @@ def ya_esta_al_dia(destino, info):
     return _se_puede_reanudar(destino, info)
 
 
-def bajar(info, destino, avisar=print, progreso=None):
+def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
     """Baja (o completa) el archivo y verifica el tamanio final. Aborta si no cuadra."""
     url = BASE + info["nombre"]
     total = info["bytes"]
@@ -164,6 +166,7 @@ def bajar(info, destino, avisar=print, progreso=None):
                     # cuelgue no cuesta un solo byte.
                     ultimo_aviso = ya
                     while True:
+                        revisar(cancelado)
                         trozo = r.read1(TROZO)
                         if not trozo:
                             break
@@ -174,6 +177,11 @@ def bajar(info, destino, avisar=print, progreso=None):
                             progreso(ya, total)
                     if progreso:
                         progreso(ya, total)
+        except Cancelado:
+            # el pedazo bajado queda en disco y la proxima corrida lo reanuda
+            avisar(f"cancelado: quedan {os.path.getsize(destino):,} bytes "
+                   "en disco para reanudar despues.")
+            raise
         except (urllib.error.URLError, OSError, TimeoutError) as e:
             # incluye el socket estancado: la lectura vence a los ESPERA segundos
             avisar(f"conexion cortada o estancada ({type(e).__name__}: {e}). Se reanuda.")

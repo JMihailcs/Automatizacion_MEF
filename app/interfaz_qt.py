@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QGridLayout,
                                QVBoxLayout, QWidget)
 
 import actualizar, conjuntos, flujo, tema, version
+from cancelar import Cancelado
 from stepper import Stepper
 
 
@@ -32,6 +33,7 @@ class Trabajador(QThread):
     progreso = Signal(int, int)
     listo = Signal(dict)
     fallo = Signal(str)
+    cancelado = Signal()
 
     def __init__(self, destino, conjunto, padre=None):
         super().__init__(padre)
@@ -43,8 +45,11 @@ class Trabajador(QThread):
             r = flujo.correr(self.destino, conjunto=self.conjunto,
                              avisar=self.log.emit,
                              progreso=lambda h, t: self.progreso.emit(h, t),
-                             paso=lambda n, e, d: self.paso.emit(n, e, d))
+                             paso=lambda n, e, d: self.paso.emit(n, e, d),
+                             cancelado=self.isInterruptionRequested)
             self.listo.emit(r)
+        except Cancelado:
+            self.cancelado.emit()
         except ImportError as e:
             self.fallo.emit(f"Falta una dependencia: {e}")
         except Exception as e:
@@ -375,6 +380,14 @@ class Ventana(QWidget):
         self.boton.clicked.connect(self.arrancar)
         h.addWidget(self.boton)
 
+        # con gasto la descarga puede durar dos horas: tiene que poder cortarse
+        self.btn_cancelar = QPushButton("CANCELAR")
+        self.btn_cancelar.setObjectName("plano")
+        self.btn_cancelar.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cancelar.clicked.connect(self.cancelar)
+        self.btn_cancelar.hide()
+        h.addWidget(self.btn_cancelar)
+
         col = QVBoxLayout()
         col.setSpacing(3)
         col.addWidget(self._mono("ARCHIVO QUE LEE POWER BI"))
@@ -490,6 +503,7 @@ class Ventana(QWidget):
             return
         self.boton.setEnabled(False)
         self.btn_ruta.setEnabled(False)
+        self.btn_cancelar.show()
         self.stepper.reiniciar()
         self.barra.setValue(0)
         self.barra.hide()
@@ -504,7 +518,15 @@ class Ventana(QWidget):
         self.trabajador.progreso.connect(self._avance)
         self.trabajador.listo.connect(self._bien)
         self.trabajador.fallo.connect(self._mal)
+        self.trabajador.cancelado.connect(self._cancelado)
         self.trabajador.start()
+
+    def cancelar(self):
+        if self.trabajador and self.trabajador.isRunning():
+            self.trabajador.requestInterruption()
+            self.btn_cancelar.setEnabled(False)
+            self.lbl_estado.setText("CANCELANDO…")
+            self.escribir("\nCancelando: se corta al terminar el bloque en curso.")
 
     def _avance(self, hecho, total):
         self.barra.show()
@@ -517,6 +539,8 @@ class Ventana(QWidget):
     def _soltar(self):
         self.boton.setEnabled(True)
         self.btn_ruta.setEnabled(True)
+        self.btn_cancelar.setEnabled(True)
+        self.btn_cancelar.hide()
 
     def _bien(self, r):
         self._soltar()
@@ -534,6 +558,33 @@ class Ventana(QWidget):
         self.pie_res.setStyleSheet(f"color:{color};")
         self.lbl_estado.setText("LISTO")
         self.lbl_estado.setStyleSheet(f"color:{tema.OK};")
+
+    def _cancelado(self):
+        """Cancelar no es fallar: no se grita, y lo bajado queda para reanudar."""
+        self._soltar()
+        self.barra.hide()
+        self.stepper.reiniciar()
+        self.lbl_estado.setText("CANCELADO")
+        self.lbl_estado.setStyleSheet(f"color:{tema.TINTA_SUAVE};")
+        self.pie_res.setText("CANCELADO — LO DESCARGADO QUEDA PARA REANUDAR")
+        self.pie_res.setStyleSheet(f"color:{tema.TINTA_SUAVE};")
+
+    def closeEvent(self, evento):
+        """Qt destruye los QThread hijos al cerrar la ventana. Si alguno sigue
+        corriendo, eso es comportamiento indefinido y revienta al destruir la
+        aplicacion (SIGSEGV en deleteChildren). Hay que pararlos antes."""
+        hilos = [h for h in (self.trabajador,
+                             getattr(self, "_desc", None),
+                             getattr(self, "_buscador", None))
+                 if h is not None and h.isRunning()]
+        for h in hilos:
+            h.requestInterruption()
+        for h in hilos:
+            if not h.wait(8000):
+                # ultimo recurso: la alternativa es el segfault
+                h.terminate()
+                h.wait(2000)
+        evento.accept()
 
     def _mal(self, msg):
         self._soltar()

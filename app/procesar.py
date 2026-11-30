@@ -27,6 +27,7 @@ import csv, datetime, os, time
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from cancelar import revisar
 from conjuntos import DEPTO_CUSCO
 
 
@@ -47,7 +48,7 @@ def entero(s, defecto=0):
         return defecto
 
 
-def leer_cusco(ruta_csv, conjunto, avisar=print):
+def leer_cusco(ruta_csv, conjunto, avisar=print, cancelado=None):
     """Una pasada por el CSV. Devuelve las filas de Cusco y un resumen."""
     cols = conjunto.columnas
     idx_depto = conjunto.idx_depto
@@ -76,8 +77,10 @@ def leer_cusco(ruta_csv, conjunto, avisar=print):
             if "�" in fila[i_ejec]:
                 ilegibles += 1
             filas.append(fila)
-            if avisar and tot % 500_000 == 0:
-                avisar(f"  leidas {tot:,} filas, {len(filas):,} de Cusco...")
+            if tot % 200_000 == 0:
+                revisar(cancelado)
+                if avisar and tot % 1_000_000 == 0:
+                    avisar(f"  leidas {tot:,} filas, {len(filas):,} de Cusco...")
 
     if not filas:
         raise RuntimeError(
