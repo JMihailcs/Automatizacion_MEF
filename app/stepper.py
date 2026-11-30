@@ -8,6 +8,10 @@ falta. Se dibuja entero con QPainter porque ningun widget de Qt hace esto.
 Estados de un nodo:
   pendiente  circulo vacio con el numero          gris
   curso      circulo lleno con halo que late      azul
+             si ademas hay avance conocido, un ANILLO alrededor marca el
+             porcentaje y el numero de adentro lo repite. Importa de verdad
+             con gasto: son 9,4 GB, entre 50 min y 2 h de descarga, y sin eso
+             el usuario no tiene forma de saber si avanza o se colgo.
   hecho      circulo lleno con un tilde           azul
   salteado   circulo suave con un tilde           azul claro  (no hizo falta)
   falla      circulo lleno con una equis          rojo
@@ -28,6 +32,7 @@ class Stepper(QWidget):
         self.pasos = pasos
         self.estados = ["pendiente"] * len(pasos)
         self.detalles = [""] * len(pasos)
+        self.avances = [None] * len(pasos)   # fraccion 0..1, o None
         self.setMinimumHeight(ALTO)
         self.setMaximumHeight(ALTO)
 
@@ -36,6 +41,8 @@ class Stepper(QWidget):
         self.f_detalle = QFont(fuente_sans, 8)
         self.f_numero = QFont(fuente_sans, 9)
         self.f_numero.setWeight(QFont.Weight.DemiBold)
+        self.f_pct = QFont(fuente_sans, 7)
+        self.f_pct.setWeight(QFont.Weight.Bold)
 
         # el halo del nodo en curso late despacio; es la unica animacion
         self._fase = 0.0
@@ -46,6 +53,7 @@ class Stepper(QWidget):
     def reiniciar(self):
         self.estados = ["pendiente"] * len(self.pasos)
         self.detalles = [""] * len(self.pasos)
+        self.avances = [None] * len(self.pasos)
         self._reloj.stop()
         self._fase = 0.0
         self.update()
@@ -57,6 +65,8 @@ class Stepper(QWidget):
         self.estados[i] = estado
         if detalle:
             self.detalles[i] = detalle
+        if estado != "curso":
+            self.avances[i] = None
         if estado == "curso":
             if not self._reloj.isActive():
                 self._reloj.start(40)
@@ -64,6 +74,13 @@ class Stepper(QWidget):
             self._reloj.stop()
             self._fase = 0.0
         self.update()
+
+    def avanzar(self, numero, fraccion):
+        """Porcentaje del nodo que esta en curso. None para volver al halo."""
+        i = numero - 1
+        if 0 <= i < len(self.pasos):
+            self.avances[i] = None if fraccion is None else max(0.0, min(1.0, fraccion))
+            self.update()
 
     def fallar(self):
         """El paso que estaba en curso queda marcado como el que rompio."""
@@ -96,7 +113,8 @@ class Stepper(QWidget):
             cerrado = self.estados[i] in ("hecho", "salteado")
             color = QColor(tema.AZUL if cerrado else tema.LINEA)
             p.setPen(QPen(color, 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            p.drawLine(int(xs[i] + RADIO + 7), y, int(xs[i + 1] - RADIO - 7), y)
+            # +11 y no +7: el anillo de progreso sobresale 6 px del circulo
+            p.drawLine(int(xs[i] + RADIO + 11), y, int(xs[i + 1] - RADIO - 11), y)
 
         for i, (nombre, _desc) in enumerate(self.pasos):
             self._nodo(p, xs[i], y, i)
@@ -107,14 +125,28 @@ class Stepper(QWidget):
         estado = self.estados[i]
         caja = QRectF(x - RADIO, y - RADIO, RADIO * 2, RADIO * 2)
 
-        if estado == "curso":
-            # halo que late
+        avance = self.avances[i]
+        if estado == "curso" and avance is None:
+            # sin porcentaje conocido: halo que late, para que se vea que algo pasa
             crece = 6 + 5 * abs(0.5 - self._fase) * 2
             halo = QColor(tema.AZUL)
             halo.setAlphaF(0.18)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(halo)
             p.drawEllipse(caja.adjusted(-crece, -crece, crece, crece))
+        elif estado == "curso":
+            # anillo de progreso: canaleta completa y encima el arco recorrido
+            anillo = caja.adjusted(-6, -6, 6, 6)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(tema.LINEA), 3.5, Qt.PenStyle.SolidLine,
+                          Qt.PenCapStyle.FlatCap))
+            p.drawEllipse(anillo)
+            if avance > 0:
+                p.setPen(QPen(QColor(tema.AZUL), 3.5, Qt.PenStyle.SolidLine,
+                              Qt.PenCapStyle.RoundCap))
+                # Qt mide en 1/16 de grado; 90° es arriba y el span negativo
+                # hace que gire en sentido horario, como un reloj
+                p.drawArc(anillo, 90 * 16, int(-360 * 16 * avance))
 
         relleno, borde, tinta = {
             "pendiente": (tema.FONDO, tema.LINEA_FUERTE, tema.TINTA_TENUE),
@@ -140,6 +172,9 @@ class Stepper(QWidget):
         elif estado == "falla":
             p.drawLine(int(x - 5), int(y - 5), int(x + 5), int(y + 5))
             p.drawLine(int(x + 5), int(y - 5), int(x - 5), int(y + 5))
+        elif estado == "curso" and avance is not None:
+            p.setFont(self.f_pct)
+            p.drawText(caja, Qt.AlignmentFlag.AlignCenter, f"{avance*100:.0f}%")
         else:
             p.setFont(self.f_numero)
             p.drawText(caja, Qt.AlignmentFlag.AlignCenter, str(i + 1))

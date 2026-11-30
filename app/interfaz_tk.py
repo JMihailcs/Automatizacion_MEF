@@ -335,7 +335,7 @@ class Ventana:
         tarjeta.grid(row=1, column=0, sticky="ew", pady=(7, 0))
         tarjeta.columnconfigure(0, weight=1)
 
-        self.var_ruta = tk.StringVar(value=self.cfg["parquet"])
+        self.var_ruta = tk.StringVar(value=self.cfg["parquet"]["ingreso"])
         self.lbl_ruta = tk.Label(tarjeta, text=_acortar(self.var_ruta.get()),
                                  font=self.f_ruta, bg=SUPERFICIE, fg=TINTA,
                                  anchor="w", justify="left")
@@ -412,7 +412,7 @@ class Ventana:
         if ruta:
             self.var_ruta.set(os.path.normpath(ruta))
             self.lbl_ruta.configure(text=_acortar(self.var_ruta.get()))
-            self.cfg["parquet"] = self.var_ruta.get()
+            self.cfg["parquet"]["ingreso"] = self.var_ruta.get()
             flujo.guardar_config(self.cfg)
             self.escribir(f"Destino guardado: {self.var_ruta.get()}\n", "tenue")
 

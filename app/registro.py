@@ -12,8 +12,11 @@ dias? Con dos semanas de registro se sabe si conviene correr diario o semanal.
 """
 import csv, datetime, os
 
+# "principal" es el monto que encabeza el conjunto: recaudado en ingreso,
+# devengado en gasto. Los registros viejos lo llamaban "recaudado"; al leer se
+# aceptan los dos nombres para no perder la historia ya acumulada.
 CAMPOS = ["fecha_ejecucion", "archivo", "corte_mef", "etag",
-          "mes", "filas", "pia", "pim_vigente", "recaudado"]
+          "mes", "filas", "pia", "pim_vigente", "principal"]
 
 
 def anexar(ruta, info_corte, resumen):
@@ -32,7 +35,7 @@ def anexar(ruta, info_corte, resumen):
                         "etag": info_corte.get("etag", ""),
                         "mes": mes, "filas": v[0],
                         "pia": round(v[1], 2), "pim_vigente": round(v[2], 2),
-                        "recaudado": round(v[3], 2)})
+                        "principal": round(v[3], 2)})
     return ruta
 
 
@@ -50,7 +53,9 @@ def _ultima_corrida(ruta):
     previas = [r for r in filas if r["fecha_ejecucion"] == ultima]
     return {"cuando": ultima,
             "corte": previas[0]["corte_mef"],
-            "meses": {int(r["mes"]): (float(r["pim_vigente"]), float(r["recaudado"]))
+            "meses": {int(r["mes"]): (float(r["pim_vigente"]),
+                                      float(r.get("principal")
+                                            or r.get("recaudado") or 0))
                       for r in previas}}
 
 
@@ -76,7 +81,7 @@ def revisiones(ruta, resumen, tolerancia=0.01):
         if abs(d_pim) > tolerancia or abs(d_rec) > tolerancia:
             avisos.append(
                 f"mes {mes:02d} revisado por el MEF: "
-                f"PIM {d_pim:+,.0f} / recaudado {d_rec:+,.0f}")
+                f"PIM {d_pim:+,.0f} / ejecutado {d_rec:+,.0f}")
     if avisos:
         avisos.insert(0, f"comparado contra el corte del {previo['corte']} "
                          f"(leido el {previo['cuando'][:16]}):")

@@ -52,7 +52,7 @@ def cabecera_remota(nombre):
                 "etag": (h.get("ETag") or "").strip('"')}
 
 
-def archivo_vigente(anio=None, avisar=print):
+def archivo_vigente(anio=None, avisar=print, patron="{anio}-Ingreso-Diario.csv"):
     """Nombre del diario a usar, sin hardcodear el anio (PLAN.md §8.7).
 
     En enero el archivo del anio nuevo puede no existir todavia; se cae al
@@ -61,7 +61,7 @@ def archivo_vigente(anio=None, avisar=print):
     anio = anio or datetime.date.today().year
     ultimo_error = None
     for candidato in (anio, anio - 1):
-        nombre = f"{candidato}-Ingreso-Diario.csv"
+        nombre = patron.format(anio=candidato)
         try:
             info = cabecera_remota(nombre)
             if info["bytes"]:

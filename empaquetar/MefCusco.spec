@@ -18,8 +18,8 @@ import version  # noqa: E402
 # la ventana pueda abrir aunque falte pyarrow. PyInstaller suele detectar esos
 # imports, pero aca se listan explicitos: si se le escapa uno, la app falla
 # recien al apretar el boton, que es el peor momento para enterarse.
-MIOS = ["actualizar", "descargar", "flujo", "procesar", "registro", "rutas",
-        "stepper", "tema", "version"]
+MIOS = ["actualizar", "conjuntos", "descargar", "flujo", "procesar",
+        "registro", "rutas", "stepper", "tema", "version"]
 
 recurso = None
 if sys.platform == "win32":

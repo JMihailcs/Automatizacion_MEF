@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QGridLayout,
                                QPlainTextEdit, QPushButton, QSizePolicy,
                                QVBoxLayout, QWidget)
 
-import actualizar, flujo, tema, version
+import actualizar, conjuntos, flujo, tema, version
 from stepper import Stepper
 
 
@@ -33,13 +33,14 @@ class Trabajador(QThread):
     listo = Signal(dict)
     fallo = Signal(str)
 
-    def __init__(self, destino, padre=None):
+    def __init__(self, destino, conjunto, padre=None):
         super().__init__(padre)
         self.destino = destino
+        self.conjunto = conjunto
 
     def run(self):
         try:
-            r = flujo.correr(self.destino,
+            r = flujo.correr(self.destino, conjunto=self.conjunto,
                              avisar=self.log.emit,
                              progreso=lambda h, t: self.progreso.emit(h, t),
                              paso=lambda n, e, d: self.paso.emit(n, e, d))
@@ -107,12 +108,16 @@ class Metrica(QWidget):
     def poner(self, texto):
         self.val.setText(texto)
 
+    def poner_etiqueta(self, texto):
+        self.et.setText(texto.upper())
+
 
 # --------------------------------------------------------------- ventana
 class Ventana(QWidget):
     def __init__(self):
         super().__init__()
         self.cfg = flujo.leer_config()
+        self.conjunto = conjuntos.POR_DEFECTO
         self.trabajador = None
         self.nueva = None
 
@@ -141,6 +146,8 @@ class Ventana(QWidget):
         cuerpo = QVBoxLayout()
         cuerpo.setContentsMargins(44, 30, 44, 26)
         cuerpo.setSpacing(0)
+        cuerpo.addWidget(self._selector())
+        cuerpo.addSpacing(22)
         cuerpo.addWidget(self._titular())
         cuerpo.addSpacing(26)
         cuerpo.addWidget(regla())
@@ -158,6 +165,7 @@ class Ventana(QWidget):
         cuerpo.addWidget(self._registro(), 1)   # con estirado: al abrir el
         raiz.addLayout(cuerpo)                 # registro no desborda
 
+        self._aplicar_conjunto()
         QTimer.singleShot(1500, self._buscar_actualizacion)
 
     # ------------------------------------------------------------- estilo
@@ -184,6 +192,16 @@ class Ventana(QWidget):
                                    color:{tema.AZUL}; background:{tema.AZUL_SUAVE}; }}
         QPushButton#plano:disabled {{ color:{tema.TINTA_TENUE};
                                       border-color:{tema.LINEA}; background:transparent; }}
+        QPushButton#tab {{
+            background:transparent; border:none;
+            border-bottom:2px solid transparent; border-radius:0;
+            padding:8px 2px; margin-right:26px;
+            color:{tema.TINTA_TENUE}; font-family:"{self.mono}";
+            font-size:9pt; letter-spacing:1.2px; }}
+        QPushButton#tab:hover {{ color:{tema.TINTA}; }}
+        QPushButton#tab:checked {{ color:{tema.AZUL};
+                                   border-bottom:2px solid {tema.AZUL};
+                                   font-weight:700; }}
         QFrame#tarjeta {{ background:{tema.FONDO_ALT};
                           border:1px solid {tema.LINEA}; border-radius:10px; }}
         QFrame#banda {{ background:{tema.AZUL_SUAVE};
@@ -227,6 +245,61 @@ class Ventana(QWidget):
         h.addWidget(self._mono(f"v{version.VERSION}"))
         return w
 
+    def _selector(self):
+        """Las pestanas de conjunto. Ingreso y gasto miden cosas distintas y
+        cada uno tiene su parquet, su registro y su archivo en el MEF."""
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(0)
+        self.tabs = {}
+        for c in conjuntos.TODOS.values():
+            b = QPushButton(c.clave.upper() + "S")
+            b.setObjectName("tab")
+            b.setCheckable(True)
+            b.setChecked(c.clave == self.conjunto.clave)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=False, k=c.clave: self._cambiar_conjunto(k))
+            self.tabs[c.clave] = b
+            h.addWidget(b)
+        h.addStretch(1)
+        self.lbl_peso = self._mono("")
+        h.addWidget(self.lbl_peso)
+        return w
+
+    def _cambiar_conjunto(self, clave):
+        if self.trabajador and self.trabajador.isRunning():
+            for k, b in self.tabs.items():
+                b.setChecked(k == self.conjunto.clave)
+            return
+        self.conjunto = conjuntos.TODOS[clave]
+        for k, b in self.tabs.items():
+            b.setChecked(k == clave)
+        self._aplicar_conjunto()
+
+    def _aplicar_conjunto(self):
+        c = self.conjunto
+        l1, l2 = c.titulo.split("\n")
+        self.t1.setText(l1)
+        self.t2.setText(l2)
+        self.sub.setText(c.subtitulo)
+        self.m_pri.poner_etiqueta(c.etiqueta_principal)
+        for m in (self.m_pia, self.m_pim, self.m_pri, self.m_filas):
+            m.poner("—")
+        self.pie_res.setText("ESPERANDO LA PRIMERA ACTUALIZACIÓN")
+        self.pie_res.setStyleSheet(f"color:{tema.TINTA_TENUE};")
+        self.stepper.reiniciar()
+        self.barra.hide()
+        self.log.clear()
+        r = self.cfg["parquet"][c.clave]
+        self.lbl_ruta.setText(self._corta(r))
+        self.lbl_ruta.setToolTip(r)
+        # el aviso de peso importa: gasto son 9,4 GB contra 390 MB de ingreso
+        self.lbl_peso.setText("≈ 9,4 GB · PUEDE TARDAR MÁS DE UNA HORA"
+                              if c.clave == "gasto" else "≈ 390 MB")
+        self.lbl_peso.setStyleSheet(
+            f"color:{tema.AVISO if c.clave == 'gasto' else tema.TINTA_TENUE};")
+
     def _titular(self):
         w = QWidget()
         c = QVBoxLayout(w)
@@ -237,7 +310,9 @@ class Ventana(QWidget):
         f = QFont(self.sans, 34)
         f.setWeight(QFont.Weight.Bold)
         f.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 93)
-        linea1, linea2 = QLabel("INGRESOS PÚBLICOS"), QLabel("DE CUSCO")
+        l1, l2 = self.conjunto.titulo.split("\n")
+        linea1, linea2 = QLabel(l1), QLabel(l2)
+        self.t1, self.t2 = linea1, linea2
         for l in (linea1, linea2):
             l.setFont(f)
             l.setStyleSheet(f"color:{tema.TINTA};")
@@ -248,10 +323,11 @@ class Ventana(QWidget):
         c.addWidget(linea2)
         c.addSpacing(14)
 
-        s = QLabel("Unidades ejecutoras registradas en Cusco. No incluye lo que "
-                   "SUNAT recauda en Cusco.")
+        s = QLabel(self.conjunto.subtitulo)
         s.setFont(QFont(self.sans, 10))
         s.setStyleSheet(f"color:{tema.TINTA_SUAVE};")
+        s.setWordWrap(True)
+        self.sub = s
         c.addWidget(s)
         return w
 
@@ -278,9 +354,9 @@ class Ventana(QWidget):
 
         self.m_pia = Metrica("PIA", self.mono, self.sans)
         self.m_pim = Metrica("PIM vigente", self.mono, self.sans, destacado=True)
-        self.m_rec = Metrica("Recaudado", self.mono, self.sans)
+        self.m_pri = Metrica(self.conjunto.etiqueta_principal, self.mono, self.sans)
         self.m_filas = Metrica("Filas de Cusco", self.mono, self.sans)
-        for i, m in enumerate((self.m_pia, self.m_pim, self.m_rec, self.m_filas)):
+        for i, m in enumerate((self.m_pia, self.m_pim, self.m_pri, self.m_filas)):
             g.addWidget(m, 0, i)
 
         self.pie_res = self._mono("ESPERANDO LA PRIMERA ACTUALIZACIÓN", tam=8)
@@ -302,10 +378,9 @@ class Ventana(QWidget):
         col = QVBoxLayout()
         col.setSpacing(3)
         col.addWidget(self._mono("ARCHIVO QUE LEE POWER BI"))
-        self.lbl_ruta = QLabel(self._corta(self.cfg["parquet"]))
+        self.lbl_ruta = QLabel("")
         self.lbl_ruta.setFont(QFont(self.mono, 8))
         self.lbl_ruta.setStyleSheet(f"color:{tema.TINTA};")
-        self.lbl_ruta.setToolTip(self.cfg["parquet"])
         col.addWidget(self.lbl_ruta)
         h.addLayout(col)
         h.addStretch(1)
@@ -387,18 +462,19 @@ class Ventana(QWidget):
         self.log.appendPlainText(texto.rstrip("\n"))
 
     def elegir_ruta(self):
-        actual = self.cfg["parquet"]
+        actual = self.cfg["parquet"][self.conjunto.clave]
         ruta, _ = QFileDialog.getSaveFileName(
             self, "¿Dónde va el .parquet que lee Power BI?", actual,
             "Parquet (*.parquet);;Todos los archivos (*)")
         if ruta:
-            self.cfg["parquet"] = os.path.normpath(ruta)
+            self.cfg["parquet"][self.conjunto.clave] = os.path.normpath(ruta)
             flujo.guardar_config(self.cfg)
-            self.lbl_ruta.setText(self._corta(self.cfg["parquet"]))
-            self.lbl_ruta.setToolTip(self.cfg["parquet"])
+            r = self.cfg["parquet"][self.conjunto.clave]
+            self.lbl_ruta.setText(self._corta(r))
+            self.lbl_ruta.setToolTip(r)
 
     def abrir_carpeta(self):
-        carpeta = os.path.dirname(self.cfg["parquet"]) or RAIZ
+        carpeta = os.path.dirname(self.cfg["parquet"][self.conjunto.clave]) or RAIZ
         if not os.path.isdir(carpeta):
             QMessageBox.information(self, "Carpeta", f"Todavía no existe:\n{carpeta}")
             return
@@ -421,7 +497,8 @@ class Ventana(QWidget):
         self.lbl_estado.setText("TRABAJANDO")
         self.lbl_estado.setStyleSheet(f"color:{tema.AZUL};")
 
-        self.trabajador = Trabajador(self.cfg["parquet"], self)
+        self.trabajador = Trabajador(self.cfg["parquet"][self.conjunto.clave],
+                                     self.conjunto, self)
         self.trabajador.log.connect(self.escribir)
         self.trabajador.paso.connect(self.stepper.marcar)
         self.trabajador.progreso.connect(self._avance)
@@ -431,10 +508,11 @@ class Ventana(QWidget):
 
     def _avance(self, hecho, total):
         self.barra.show()
-        self.barra.setValue(int(100 * hecho / max(total, 1)))
+        frac = hecho / max(total, 1)
+        self.barra.setValue(int(100 * frac))
         self.stepper.detalles[1] = (f"{tema.miles(hecho/1e6)} de "
                                     f"{tema.miles(total/1e6)} MB")
-        self.stepper.update()
+        self.stepper.avanzar(2, frac)
 
     def _soltar(self):
         self.boton.setEnabled(True)
@@ -445,7 +523,7 @@ class Ventana(QWidget):
         self.barra.hide()
         self.m_pia.poner(tema.miles(r["pia"]))
         self.m_pim.poner(tema.miles(r["pim_vigente"]))
-        self.m_rec.poner(tema.miles(r["recaudado"]))
+        self.m_pri.poner(tema.miles(r["principal"]))
         self.m_filas.poner(tema.miles(r["filas"]))
         pie = f"CORTE DEL MEF: {r['corte']}   ·   {r['parquet']}"
         color = tema.TINTA_SUAVE

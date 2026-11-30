@@ -65,18 +65,20 @@ def carpeta_crudos():
     return os.path.join(datos_usuario(), "datos", "crudos")
 
 
-def ruta_registro():
-    return os.path.join(datos_usuario(), "datos", "procesados", "registro_cortes.csv")
+def ruta_registro(clave="ingreso"):
+    """Un registro por conjunto: ingreso y gasto no se comparan entre si."""
+    return os.path.join(datos_usuario(), "datos", "procesados",
+                        f"registro_cortes_{clave}.csv")
 
 
-def parquet_por_defecto():
+def parquet_por_defecto(nombre="cusco_ingresos.parquet"):
     if instalada():
-        return os.path.join(documentos(), APP, "cusco_ingresos.parquet")
-    return os.path.join(RAIZ_CODIGO, "datos", "procesados", "cusco_ingresos.parquet")
+        return os.path.join(documentos(), APP, nombre)
+    return os.path.join(RAIZ_CODIGO, "datos", "procesados", nombre)
 
 
 def asegurar():
     """Crea las carpetas que hagan falta. Idempotente."""
     for c in (os.path.dirname(ruta_config()), carpeta_crudos(),
-              os.path.dirname(ruta_registro())):
+              os.path.dirname(ruta_registro("ingreso"))):
         os.makedirs(c, exist_ok=True)

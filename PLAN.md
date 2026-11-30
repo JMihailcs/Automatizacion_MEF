@@ -446,6 +446,7 @@ Automatizacion_MEF/
 ├── config.json                  (se genera) la ruta del parquet elegida
 ├── app/
 │   ├── interfaz_qt.py           la ventana (PySide6) <- la que se usa
+│   ├── conjuntos.py             ingreso y gasto: en que se diferencian
 │   ├── stepper.py               el grafo de pasos, dibujado con QPainter
 │   ├── tema.py                  paleta y tipografias: todo el aspecto sale de aca
 │   ├── interfaz_tk.py           la ventana vieja en Tkinter, de respaldo
@@ -591,38 +592,58 @@ Todo el aspecto sale de `app/tema.py`. Cambiar un color es tocar un token.
 
 ---
 
-## 12. Lo que viene: gastos
+## 12. Gastos
 
-El tablero va a incluir también el **gasto** público de Cusco. El dataset
-paralelo existe y las URLs siguen el mismo patrón. Medido el 2026-11-24:
+Medido el 2026-11-24 con ventanas `Range` del archivo real (16.740 filas de
+muestra de seis puntos distintos), sin descargar los 9,4 GB. **El conjunto ya
+está implementado** (`app/conjuntos.py`), con las salvedades del final.
 
-| Archivo | Tamaño | Última modificación |
+### No es ingreso con otro nombre
+
+| | Ingreso | Gasto |
 |---|---|---|
-| `2026-Gasto-Diario.csv` | **9.376.133.279 B (9,4 GB)** | 24 nov 2026, 13:40 |
-| `2026-Gasto-Mensual.csv` | 8.618.616.802 B (8,6 GB) | 2 nov 2026 |
-| *(referencia)* `2026-Ingreso-Diario.csv` | 390.014.176 B | 24 nov 2026, 14:01 |
+| Columnas | 36 | **63** |
+| Año y mes | `ANO_DOC` / `MES_DOC` | **`ANO_EJE` / `MES_EJE`** |
+| Mes de apertura (donde vive el PIA) | 1 (enero) | **0** |
+| Montos | 3 | **7** |
+| Dónde ocurre | solo `DEPARTAMENTO_EJECUTORA` | **además `DEPARTAMENTO_META`** |
+| Tamaño | 390 MB | **9,4 GB** |
 
-> **El gasto pesa 24 veces más que el ingreso, y eso rompe el diseño actual.**
+Dos de esas diferencias son trampas:
 
-A la velocidad medida contra este servidor (1,4 a 3 MB/s), 9,4 GB son **entre
-50 minutos y casi 2 horas** de descarga. Tres consecuencias:
+**El PIA del gasto está en el mes 0.** Los 1.218 registros de la muestra con
+`MONTO_PIA` distinto de cero están todos en `MES_EJE = '0'`, un mes que en
+ingreso no existe. Aplicar la regla de ingreso («PIA solo en enero») a gasto
+devuelve **cero**, en silencio.
 
-1. **No puede ser «apretá el botón y esperá».** Tiene que poder cortarse y
-   seguir después. La descarga ya reanuda entre corridas, así que la base
-   está; falta la decisión de producto.
-2. **La regeneración diaria puede arruinar la descarga.** El MEF regenera el
-   archivo todos los días alrededor de las 13:40-14:00 UTC. Si la descarga
-   cruza ese momento, el ETag cambia, no se puede reanudar y hay que empezar
-   de cero (ver §10 y `app/descargar.py`). Hay que elegir una hora segura.
-3. **9,4 GB de caché en disco**, más lo que ocupe el filtrado.
+**`DEPARTAMENTO_META` cambia qué significa «Cusco».** Difiere de
+`DEPARTAMENTO_EJECUTORA` en el **9,52 %** de las filas de la muestra. Hay gasto
+dirigido a Cusco ejecutado desde Lima: Autoridad Nacional del Agua, SERNANP,
+MIDIS/FONCODES. Filtrar gasto solo por ejecutora, como se hace con ingreso,
+**dejaría todo eso afuera**.
 
-Antes de escribir una línea hay que medir, igual que se hizo con ingresos:
-el esquema de columnas (el gasto tiene `MONTO_CERTIFICADO`,
-`MONTO_COMPROMETIDO`, `MONTO_DEVENGADO`, `MONTO_GIRADO`, que ingresos no
-tiene), si `DEPARTAMENTO_EJECUTORA` significa lo mismo, y **si la regla del PIM
-acumulado también vale para gasto** — es plausible, pero plausible no es
-medido. Nada de esto está verificado todavía.
+> Es justo el campo que §4 dice que no existe para ingreso. Para gasto sí se
+> puede saber a dónde apunta la plata.
 
-El nombre de la app ya está generalizado a **MEF Cusco** justamente por esto:
-renombrar después de la primera instalación significa `AppId` distinto, entrada
-duplicada en «Aplicaciones instaladas» y migrar las rutas de datos.
+Por eso el filtro de gasto acepta **cualquiera de las dos** columnas, y el
+parquet trae una columna derivada `CUSCO_POR` con tres valores — `ejecutora`,
+`meta` o `ambos` — para que el tablero pueda separarlos. Perder esa distinción
+en el filtro sería irreversible; dejarla como dimensión no cuesta nada.
+
+### Lo que falta, y es lo importante
+
+1. **Las reglas de agregación de gasto NO están verificadas sobre el archivo
+   completo.** Lo que hay son 16.740 filas de muestra. La muestra es
+   *consistente* con las de ingreso —hay `MONTO_CERTIFICADO`, `DEVENGADO` y
+   `GIRADO` negativos, o sea que son flujos con ajustes y no saldos— pero una
+   muestra sesgada no prueba una regla. Falta el equivalente a D2.
+2. **Nunca se descargó el archivo entero.** La ruta de gasto está probada
+   contra un CSV sintético armado con filas reales, lo que valida la cañería
+   (esquema, filtro, `CUSCO_POR`, PIM acumulado sobre 54 columnas de clave
+   natural, escritura del parquet), **no la semántica**.
+3. **La descarga de 9,4 GB sigue sin resolver como producto.** A la velocidad
+   medida son entre 50 minutos y 2 horas, y el MEF regenera el archivo cerca de
+   las 13:40 UTC: si la descarga cruza ese momento, el ETag cambia, no se puede
+   reanudar y hay que empezar de cero. La interfaz ya avisa del peso y el nodo
+   de descarga muestra el porcentaje, pero **falta decidir la hora segura** y
+   si conviene dejarla corriendo desatendida.
