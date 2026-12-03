@@ -18,7 +18,7 @@ ETag y Content-Length del ultimo corte en <archivo>.meta.json y los compara
 con un HEAD de un segundo.
 """
 import email.utils
-import datetime, json, os, time
+import datetime, json, os, socket, time
 import urllib.error, urllib.request
 
 from cancelar import Cancelado, revisar
@@ -31,6 +31,43 @@ ESPERA_MIN = 5       # primera espera entre reintentos
 ESPERA_MAX = 120     # tope de la espera, que crece al doble cada fallo
 TROZO = 1 << 20      # cuanto se pide por lectura
 AVISO_CADA = 1 << 20 # cada cuanto se informa el avance
+
+
+def explicar(e):
+    """Traduce una falla de red a algo que se pueda accionar.
+
+    Quien usa esto no es quien lo programo: "URLError: <urlopen error [Errno
+    -3]>" no le dice que hacer. En una red de oficina los motivos tipicos son
+    el cortafuegos, el proxy y el certificado, y cada uno se resuelve distinto.
+    """
+    import ssl as _ssl
+    motivo = getattr(e, "reason", e)
+
+    if isinstance(motivo, _ssl.SSLCertVerificationError):
+        return ("No se pudo verificar el certificado del MEF.\n\n"
+                "Suele pasar en redes de oficina que abren el trafico HTTPS con "
+                "un proxy propio. Pedir a sistemas el certificado de la empresa, "
+                "o ejecutar esto desde otra red.\n\n"
+                "Para confirmarlo: python diagnostico/d9_red.py")
+    if isinstance(motivo, socket.gaierror):
+        return ("No se pudo resolver la direccion del MEF.\n\n"
+                "O no hay conexion a internet, o la red bloquea ese destino.\n\n"
+                "Para confirmarlo: python diagnostico/d9_red.py")
+    if isinstance(motivo, (TimeoutError, socket.timeout)):
+        return ("El MEF no respondio a tiempo.\n\n"
+                "Puede estar caido, o la red puede estar bloqueando el destino. "
+                "Lo ya descargado queda en disco: al volver la conexion, el boton "
+                "reanuda desde ahi.")
+    if isinstance(motivo, ConnectionRefusedError) or isinstance(motivo, OSError):
+        return ("No se pudo conectar con el MEF.\n\n"
+                "Si desde otra red si funciona, es el cortafuegos de esta: hay que "
+                "pedir que habiliten fs.datosabiertos.mef.gob.pe por el puerto 443."
+                "\n\nPara confirmarlo: python diagnostico/d9_red.py")
+    if isinstance(e, urllib.error.HTTPError) and e.code in (401, 407):
+        return ("El proxy de la red pide usuario y contrasena.\n\n"
+                "Configurar la variable HTTPS_PROXY con las credenciales, o "
+                "ejecutar esto desde otra red.")
+    return f"{type(e).__name__}: {e}"
 
 
 def _dormir(segundos, cancelado=None):

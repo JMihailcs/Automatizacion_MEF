@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QGridLayout,
                                QPlainTextEdit, QPushButton, QSizePolicy,
                                QVBoxLayout, QWidget)
 
-import actualizar, conjuntos, flujo, tema, version
+import actualizar, conjuntos, descargar, flujo, tema, version
 from cancelar import Cancelado
 from stepper import Stepper
 
@@ -56,7 +56,7 @@ class Trabajador(QThread):
         except ImportError as e:
             self.fallo.emit(f"Falta una dependencia: {e}")
         except Exception as e:
-            self.fallo.emit(f"{type(e).__name__}: {e}")
+            self.fallo.emit(descargar.explicar(e))
             if os.environ.get("MEF_DEBUG"):
                 self.log.emit(traceback.format_exc())
 

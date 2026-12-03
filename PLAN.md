@@ -479,7 +479,8 @@ Automatizacion_MEF/
     ├── d2_verificar.py          valida las tres reglas de agregacion
     ├── d2_resultado.txt         su salida sobre el corte del 2026-11-23
     ├── d7_sede.py               mide que es DEPARTAMENTO_EJECUTORA (sede vs SIAF)
-    └── d7_resultado.txt         su salida sobre el mismo corte
+    ├── d7_resultado.txt         su salida sobre el mismo corte
+    └── d9_red.py                por que una red bloquea el MEF (correr donde falla)
 ```
 
 ### Cómo se usa
@@ -649,6 +650,29 @@ cualquier avance reinicia el contador. Son unos 17 minutos de tolerancia a un
 corte, y una descarga que se corte cien veces pero avance termina igual.
 Probado en `pruebas/probar_descarga.py` (prueba E): 18 cortes, descarga
 completa.
+
+### La red del CEE bloquea el MEF
+
+Medido el 2026-12-03: **desde el wifi del CEE la descarga falla; desde una red
+personal funciona.** Es un bloqueo de red, no un error del programa, y es un
+problema de despliegue serio: la máquina destino está en el CEE, que es donde
+vive Power BI.
+
+Hay cuatro causas posibles y cada una se arregla distinto —DNS, cortafuegos,
+proxy sin configurar, o un proxy que abre el HTTPS y rompe la validación del
+certificado—. Para separarlas:
+
+```bash
+python diagnostico/d9_red.py
+```
+
+Hay que correrlo **en la máquina y la red donde falla**. Distingue las cuatro,
+muestra quién firma el certificado y si hay proxy configurado. La aplicación
+además traduce el fallo a un mensaje accionable en vez de mostrar `URLError`.
+
+> Si resulta ser el cortafuegos, lo que hay que pedirle a sistemas es habilitar
+> `fs.datosabiertos.mef.gob.pe` y `datosabiertos.mef.gob.pe` por el puerto 443.
+> Si resulta ser el certificado, hace falta el CA de la institución.
 
 ### Lo que falta, y es lo importante
 
