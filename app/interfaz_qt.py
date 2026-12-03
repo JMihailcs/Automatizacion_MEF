@@ -61,6 +61,21 @@ class Trabajador(QThread):
                 self.log.emit(traceback.format_exc())
 
 
+class Buscador(QThread):
+    """Consulta si hay version nueva, en segundo plano.
+
+    Definida a nivel de modulo y no dentro del metodo: Shiboken maneja mal el
+    ciclo de vida de los tipos QObject creados dentro de una funcion, y el
+    cierre de la aplicacion los recorre uno por uno.
+    """
+    encontrada = Signal(dict)
+
+    def run(self):
+        n = actualizar.hay_nueva()
+        if n:
+            self.encontrada.emit(n)
+
+
 class Descargador(QThread):
     progreso = Signal(object, object)   # ver la nota de Trabajador.progreso
     listo = Signal(str)
@@ -604,14 +619,6 @@ class Ventana(QWidget):
 
     # ------------------------------------------------------- actualizacion
     def _buscar_actualizacion(self):
-        class Buscador(QThread):
-            encontrada = Signal(dict)
-
-            def run(self):
-                n = actualizar.hay_nueva()
-                if n:
-                    self.encontrada.emit(n)
-
         self._buscador = Buscador(self)
         self._buscador.encontrada.connect(self._mostrar_banda)
         self._buscador.start()
@@ -651,7 +658,14 @@ def main():
     app.setApplicationName(version.NOMBRE)
     v = Ventana()
     v.show()
-    sys.exit(app.exec())
+    codigo = app.exec()
+    # Destruir la ventana ANTES que la QApplication. Si se deja que el
+    # recolector de Python decida el orden, Qt termina borrando hijos cuyo
+    # objeto de C++ ya no existe y revienta en destroyQCoreApplication.
+    v.deleteLater()
+    app.processEvents()
+    del v
+    sys.exit(codigo)
 
 
 if __name__ == "__main__":
