@@ -11,6 +11,9 @@ cada uno se arregla de forma diferente. Este script los separa:
   3. TLS       abre, pero el certificado lo firma la empresa y no una autoridad
                publica: es un proxy que abre el trafico (muy comun)
   4. PROXY     hay que pasar por un proxy, con o sin usuario y contrasena
+  5. SIN IPv4  la red solo tiene salida IPv6 y el MEF solo tiene IPv4. Medido
+               en el CEE el 2026-12-03: pypi y Google si andan (tienen IPv6),
+               el MEF no. Es el caso mas confuso, porque "hay internet".
 
   python diagnostico/d9_red.py
 """
@@ -101,8 +104,43 @@ def paso4_proxy():
         print(f"  {v:<12} {os.environ.get(v) or os.environ.get(v.lower()) or '(sin definir)'}")
 
 
-def paso5_app():
-    titulo("5. La peticion que hace la aplicacion")
+def paso_protocolos():
+    """IPv4 e IPv6 por separado. Una red solo-IPv6 parece funcionar: los sitios
+    grandes tienen IPv6 y responden, pero cualquier servidor que solo tenga
+    IPv4 -como el del MEF- queda inalcanzable."""
+    titulo("5. IPv4 e IPv6 por separado")
+    r = {}
+    for etiqueta, fam, destino in (
+            ("IPv4", socket.AF_INET,  ("1.1.1.1", 443)),
+            ("IPv6", socket.AF_INET6, ("2606:4700:4700::1111", 443))):
+        s = socket.socket(fam, socket.SOCK_STREAM)
+        s.settimeout(ESPERA)
+        try:
+            s.connect(destino)
+            r[etiqueta] = True
+            print(f"  OK    salida {etiqueta}")
+        except OSError as e:
+            r[etiqueta] = False
+            print(f"  FALLA salida {etiqueta}: {type(e).__name__} ({e.errno})")
+        finally:
+            s.close()
+
+    # NAT64: si la red lo tuviera, un host sin IPv6 se resolveria a 64:ff9b::
+    hay_nat64 = False
+    try:
+        for x in socket.getaddrinfo("fs.datosabiertos.mef.gob.pe", 443, socket.AF_INET6):
+            if x[4][0].lower().startswith("64:ff9b"):
+                hay_nat64 = True
+    except OSError:
+        pass
+    print(f"  {'OK   ' if hay_nat64 else 'FALLA'} NAT64 "
+          f"{'disponible' if hay_nat64 else 'no disponible'}"
+          f"{'' if hay_nat64 else ' (sin el, una red solo-IPv6 no alcanza al MEF)'}")
+    return r, hay_nat64
+
+
+def paso6_app():
+    titulo("6. La peticion que hace la aplicacion")
     req = urllib.request.Request(
         ARCHIVO, method="HEAD",
         headers={"User-Agent": "automatizacion-mef/1.0 (diagnostico)"})
@@ -129,24 +167,35 @@ def main():
     abiertos = paso2_tcp(ips)
     paso3_tls(abiertos)
     paso4_proxy()
-    paso5_app()
+    proto, nat64 = paso_protocolos()
+    paso6_app()
 
     titulo("Lectura rapida")
     mef = any(abiertos.get(h) for h in HOSTS[:2])
     control = abiertos.get("pypi.org")
     if mef:
         print("  Se llega al MEF por TCP. Si aun asi la app falla, mirar el")
-        print("  paso 3 (certificado) y el paso 5 (la peticion real).")
+        print("  paso 3 (certificado) y el paso 6 (la peticion real).")
+    elif proto.get("IPv6") and not proto.get("IPv4") and not nat64:
+        print("  LA RED SOLO TIENE SALIDA IPv6, Y EL MEF SOLO TIENE IPv4.")
+        print("  No hay ningun bloqueo al MEF: lo que falta es IPv4. Por eso")
+        print("  Google y pypi si andan (tienen IPv6) y el MEF no.")
+        print("  Lo que hay que pedir a sistemas es UNA de estas dos:")
+        print("    - habilitar salida IPv4 en esta red, o")
+        print("    - habilitar NAT64 + DNS64.")
+        print("  Afecta a cualquier servicio sin IPv6, no solo al MEF.")
     elif control:
         print("  Hay internet (pypi responde) pero NO se llega al MEF.")
         print("  Es la red la que bloquea especificamente ese destino:")
         print("  hay que pedir a sistemas que habiliten")
         print("    fs.datosabiertos.mef.gob.pe  y  datosabiertos.mef.gob.pe")
         print("  por el puerto 443.")
+    elif not proto.get("IPv4") and not proto.get("IPv6"):
+        print("  No sale nada, por ningun protocolo. O no hay internet, o todo")
+        print("  sale por un proxy que no esta configurado (ver el paso 4).")
     else:
-        print("  No se llega a ningun lado, ni siquiera a pypi. O no hay")
-        print("  internet, o todo sale por un proxy que no esta configurado")
-        print("  (ver el paso 4).")
+        print("  Revisar los pasos de arriba: el patron no encaja con ningun")
+        print("  caso conocido.")
 
 
 if __name__ == "__main__":

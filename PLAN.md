@@ -651,28 +651,45 @@ corte, y una descarga que se corte cien veces pero avance termina igual.
 Probado en `pruebas/probar_descarga.py` (prueba E): 18 cortes, descarga
 completa.
 
-### La red del CEE bloquea el MEF
+### La red del CEE no alcanza al MEF: no hay salida IPv4
 
-Medido el 2026-12-03: **desde el wifi del CEE la descarga falla; desde una red
-personal funciona.** Es un bloqueo de red, no un error del programa, y es un
-problema de despliegue serio: la máquina destino está en el CEE, que es donde
-vive Power BI.
+Medido el 2026-12-03 en el CEE, en las dos bandas (`Centro de Estudios 2.4G` y
+la de 5 GHz, que comparten router):
 
-Hay cuatro causas posibles y cada una se arregla distinto —DNS, cortafuegos,
-proxy sin configurar, o un proxy que abre el HTTPS y rompe la validación del
-certificado—. Para separarlas:
-
-```bash
-python diagnostico/d9_red.py
+```
+IPv6 a Cloudflare : OK
+IPv4 a Cloudflare : falla (ENETUNREACH 101)
+IPv4 al MEF       : falla (ENETUNREACH 101)
+NAT64             : no disponible
 ```
 
-Hay que correrlo **en la máquina y la red donde falla**. Distingue las cuatro,
-muestra quién firma el certificado y si hay proxy configurado. La aplicación
-además traduce el fallo a un mensaje accionable en vez de mostrar `URLError`.
+**No hay ningún bloqueo contra el MEF.** La red solo tiene salida IPv6, el MEF
+solo publica IPv4 (no tiene registro AAAA), y no hay NAT64 que traduzca entre
+ambos. Por eso Google y pypi funcionan —tienen IPv6— y el MEF no. Ninguna IPv4
+pública es alcanzable: tampoco 1.1.1.1 ni 8.8.8.8.
 
-> Si resulta ser el cortafuegos, lo que hay que pedirle a sistemas es habilitar
-> `fs.datosabiertos.mef.gob.pe` y `datosabiertos.mef.gob.pe` por el puerto 443.
-> Si resulta ser el certificado, hace falta el CA de la institución.
+Se descartó también que hubiera un proxy: no hay WPAD, y en la puerta de enlace
+solo está abierto el puerto 80, que es su página de administración.
+
+> **Es un bloqueo de despliegue.** La máquina destino está en el CEE, que es
+> donde vive Power BI, y desde esa red la automatización no puede funcionar
+> mientras el MEF no tenga IPv6, cosa que no depende de nosotros.
+
+Lo que hay que pedir a sistemas es **una** de estas dos, y conviene decirlo con
+esas palabras porque «desbloquear el MEF» no describe el problema:
+
+1. habilitar **salida IPv4** en esa red, o
+2. habilitar **NAT64 + DNS64**, que es el mecanismo estándar para que una red
+   IPv6 alcance servidores que solo tienen IPv4.
+
+Vale mencionarles que afecta a **cualquier servicio sin IPv6**, no solo al MEF,
+así que probablemente haya más gente del CEE con fallas que nadie relacionó.
+
+Mientras tanto, las dos salidas que no dependen de sistemas son usar un punto
+de acceso del teléfono para las descargas, o generar el `.parquet` en otra
+máquina y sincronizarlo por OneDrive, con los reparos de §10.
+
+El diagnóstico `diagnostico/d9_red.py` reconoce este caso y lo nombra.
 
 ### Lo que falta, y es lo importante
 
