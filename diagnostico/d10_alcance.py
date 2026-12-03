@@ -25,11 +25,15 @@ SITIOS = [
         ("BCRP",                             "www.bcrp.gob.pe"),
         ("SBS",                              "www.sbs.gob.pe"),
     ]),
+    # Microsoft esta partido a proposito: parte de sus dominios tienen IPv6 y
+    # abren, y parte no. Mostrarlo evita la objecion de "pero Office si me
+    # abre": lo que no abre es Power BI y OneDrive, que son los que se usan.
     ("Herramientas de trabajo", [
         ("Power BI",                         "app.powerbi.com"),
-        ("Microsoft 365",                    "www.office.com"),
         ("OneDrive",                         "onedrive.live.com"),
         ("GitHub",                           "github.com"),
+        ("Microsoft 365 (portal)",           "m365.cloud.microsoft"),
+        ("Inicio de sesion Microsoft",       "login.microsoftonline.com"),
         ("Python (PyPI)",                    "pypi.org"),
         ("Zoom",                             "zoom.us"),
     ]),
