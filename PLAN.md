@@ -586,14 +586,60 @@ Todo el aspecto sale de `app/tema.py`. Cambiar un color es tocar un token.
   Las cifras grandes de la tarjeta ya usan punto, que es lo correcto en
   español, vía `tema.miles()`. Falta barrer los mensajes de
   `descargar.py` y `procesar.py`.
-- **La ventana Qt no se probó en Windows.** Se diseñó mirando capturas que la
-  propia app genera con `widget.grab()`, que funciona sin servidor gráfico.
+- ~~**La ventana Qt no se probó en Windows.**~~ Corrió allí el 2026-12-07 con
+  el `.bat`, que arma el entorno solo. Falta ver cómo se ve con Segoe UI.
+- ~~**Dos segfaults de Qt al cerrar.**~~ **Resueltos y verificados el
+  2026-12-07**: cierra con código 0 y sin volcado. El primero era el `QThread`
+  destruido todavía corriendo —se arregló con cancelación cooperativa y un
+  `closeEvent` que espera—; el segundo, la clase del hilo buscador definida
+  **dentro de un método**, patrón que Shiboken maneja mal, más la ventana
+  muriendo después de la `QApplication`.
 - **PySide6 engorda el instalador.** Son unos 250 MB en disco antes de
   comprimir, sobre los 170 MB de pyarrow.
+- **El gráfico y el diálogo de actualizaciones no se vieron en Windows**, solo
+  en los renders que la propia app genera con `widget.grab()`.
 
 ---
 
-## 12. Gastos
+## 12. La serie histórica 2009-2026
+
+Medido el 2026-12-07 con peticiones `HEAD` y los encabezados por `Range`:
+
+| | Archivos | Total | Esquema |
+|---|---|---|---|
+| **Ingreso** | 18 (2009-2026) | **7,4 GB** | **idéntico en los 18 años**, 36 columnas |
+| **Gasto** | 18 (2009-2026) | **135 GB** | **idéntico en los 18 años**, 63 columnas |
+
+Que el esquema no cambie en quince años era el riesgo grande y no se
+materializó. Los nombres sí cambian: 2009-2023 son `<AÑO>-<Tipo>.csv`, 2024 es
+`-Mensual` y 2025-2026 son `-Diario`; se prueban los tres y gana el que exista.
+
+**Ingreso ya está cargado:** 1.062.365 filas de Cusco, parquet de 18,3 MB,
+unos 25 minutos de descarga.
+
+### Cómo se sostiene con 26 GB de disco
+
+Cada año se descarga, se filtra, se guarda como un parquet de menos de 1 MB en
+`datos/procesados/anios/`, y **el CSV crudo se borra**. Los años cerrados no
+cambian, así que la corrida siguiente los reutiliza del caché y solo baja los
+que el MEF tocó. Con la cadencia mensual acordada, eso son ~840 MB para
+ingreso y ~20 GB para gasto.
+
+> El parquet final se escribe año por año en streaming: 18 años de gasto no
+> entran en memoria.
+
+### Una anomalía en la serie larga
+
+Las filas de Cusco caen de ~90.000 al año (2009-2011) a ~50.000 desde 2012, y
+se quedan ahí. No es un error de descarga: el archivo de 2012 pesa 367 MB
+contra 637 MB de 2011, así que el cambio está en la fuente. **Hay que
+averiguarlo antes de que alguien lea la serie larga** y concluya que los
+ingresos de Cusco se desplomaron en 2012, cuando lo que cambió es el nivel de
+detalle que publica el MEF.
+
+---
+
+## 13. Gastos
 
 Medido el 2026-11-24 con ventanas `Range` del archivo real (16.740 filas de
 muestra de seis puntos distintos), sin descargar los 9,4 GB. **El conjunto ya
