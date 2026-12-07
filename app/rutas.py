@@ -71,6 +71,16 @@ def ruta_registro(clave="ingreso"):
                         f"registro_cortes_{clave}.csv")
 
 
+def carpeta_anios():
+    """Cache de un parquet chico por anio ya procesado.
+
+    Los anios cerrados no cambian: se procesan una vez y no se vuelven a
+    descargar. Es lo que hace viable el historico, porque los CSV crudos se
+    borran apenas se procesan (gasto son 135 GB entre 2009 y 2026).
+    """
+    return os.path.join(datos_usuario(), "datos", "procesados", "anios")
+
+
 def parquet_por_defecto(nombre="cusco_ingresos.parquet"):
     if instalada():
         return os.path.join(documentos(), APP, nombre)
@@ -79,6 +89,6 @@ def parquet_por_defecto(nombre="cusco_ingresos.parquet"):
 
 def asegurar():
     """Crea las carpetas que hagan falta. Idempotente."""
-    for c in (os.path.dirname(ruta_config()), carpeta_crudos(),
+    for c in (os.path.dirname(ruta_config()), carpeta_crudos(), carpeta_anios(),
               os.path.dirname(ruta_registro("ingreso"))):
         os.makedirs(c, exist_ok=True)

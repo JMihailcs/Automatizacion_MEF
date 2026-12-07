@@ -4,12 +4,14 @@
 
 Lo llama la interfaz al presionar el boton, y tambien se puede correr solo:
 
-  python app/flujo.py                              ingreso (por defecto)
-  python app/flujo.py --conjunto gasto             OJO: son 9,4 GB
+  python app/flujo.py                              ingreso, anio en curso
+  python app/flujo.py --historico                  ingreso 2009-hoy (7,4 GB)
+  python app/flujo.py --desde 2020                 ingreso desde 2020
+  python app/flujo.py --conjunto gasto             OJO: un anio son ~10 GB
   python app/flujo.py --parquet D:\\BI\\cusco.parquet
   python app/flujo.py --anio 2025
 """
-import json, os, sys, traceback
+import datetime, json, os, sys, traceback
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "app"))
@@ -77,7 +79,9 @@ def _diccionario(destino, info, resumen, conjunto):
         f"- Archivo del MEF: `{info.get('nombre','')}`",
         f"- Corte del MEF: {info.get('modificado','')}",
         f"- Filas: {tema.miles(resumen['filas'])} (solo Cusco)",
-        f"- Meses con dato: {min(resumen['por_mes'])} a {resumen['mes_max']}",
+        f"- Años: {min(a for a, _ in resumen['por_mes'])} a "
+        f"{max(a for a, _ in resumen['por_mes'])}",
+        f"- Último mes con dato: {resumen['mes_max']}",
         "",
         "## Qué mide, con precisión",
         "",
@@ -166,17 +170,83 @@ def _diccionario(destino, info, resumen, conjunto):
 
 
 # ------------------------------------------------------------------- flujo
-def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
-           paso=None, conjunto=None, cancelado=None):
-    """El flujo entero. Devuelve el resumen; levanta excepcion si algo falla.
+def _cache_anio(conjunto, anio):
+    return os.path.join(rutas.carpeta_anios(), f"{conjunto.clave}_{anio}.parquet")
 
-    paso(numero, estado, detalle) se llama al entrar y al salir de cada uno de
-    los cinco PASOS. estado es "curso", "hecho" o "salteado".
+
+def _etag_guardado(ruta):
+    """ETag del MEF con el que se genero ese parquet de anio, si existe."""
+    if not os.path.exists(ruta):
+        return None
+    try:
+        import pyarrow.parquet as pq
+        md = pq.ParquetFile(ruta).schema_arrow.metadata or {}
+        return (md.get(b"etag_mef") or b"").decode() or None
+    except Exception:
+        return None
+
+
+def _procesar_anio(conjunto, anio, info, avisar, progreso, cancelado,
+                   borrar_crudo):
+    """Descarga, filtra y deja el parquet del anio. Devuelve su ruta."""
+    import procesar
+    cache = _cache_anio(conjunto, anio)
+    destino_csv = os.path.join(CRUDOS, info["nombre"])
+
+    if _etag_guardado(cache) == info["etag"] and info["etag"]:
+        avisar(f"  {anio}: ya procesado con este mismo corte, se reutiliza.")
+        return cache, True
+
+    if descargar.ya_esta_al_dia(destino_csv, info):
+        avisar(f"  {anio}: el CSV ya esta en disco y es este corte.")
+    else:
+        avisar(f"  {anio}: descargando {info['nombre']} "
+               f"({tema.miles(info['bytes']/1e6)} MB)...")
+        descargar.bajar(info, destino_csv, avisar=avisar, progreso=progreso,
+                        cancelado=cancelado)
+
+    filas, lectura = procesar.leer_cusco(destino_csv, conjunto, avisar=None,
+                                         cancelado=cancelado)
+    tabla = procesar.armar_tabla(filas, info, conjunto)
+    import pyarrow.parquet as pq
+    os.makedirs(os.path.dirname(cache) or ".", exist_ok=True)
+    pq.write_table(tabla, cache + ".tmp", compression="snappy")
+    os.replace(cache + ".tmp", cache)
+    avisar(f"  {anio}: {tema.miles(lectura['filas_cusco'])} filas de Cusco "
+           f"de {tema.miles(lectura['filas_csv'])}.")
+
+    if borrar_crudo:
+        # el historico de gasto son 135 GB: no caben, y tampoco hacen falta
+        try:
+            os.remove(destino_csv)
+            meta = destino_csv + ".meta.json"
+            if os.path.exists(meta):
+                os.remove(meta)
+            avisar(f"  {anio}: CSV borrado, queda el parquet del anio.")
+        except OSError:
+            pass
+    return cache, False
+
+
+def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
+           paso=None, conjunto=None, cancelado=None, anios=None,
+           borrar_crudos=None):
+    """El flujo entero, para uno o varios anios.
+
+    anios: lista de anios a incluir. Por omision, solo el anio en curso.
+    borrar_crudos: borrar cada CSV tras procesarlo. Por omision se activa
+    cuando hay mas de un anio, porque si no el historico no entra en disco.
     """
-    import procesar  # aca adentro, para que la ventana abra aunque falte pyarrow
+    import procesar
+    import pyarrow.parquet as pq
 
     conjunto = conjunto or conjuntos.POR_DEFECTO
     reg = rutas.ruta_registro(conjunto.clave)
+    if anios is None:
+        anios = [anio] if anio else [datetime.date.today().year]
+    anios = sorted(set(anios))
+    if borrar_crudos is None:
+        borrar_crudos = len(anios) > 1
 
     def marcar(n, estado, detalle=""):
         if paso:
@@ -185,47 +255,54 @@ def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
     rutas.asegurar()
     destino_parquet = destino_parquet or ruta_parquet(conjunto.clave)
 
-    # --- 1. consultar ---------------------------------------------------
+    # --- 1. consultar: que publica el MEF para cada anio -----------------
     marcar(1, "curso")
-    avisar(f"1/5  Consultando qué publicó el MEF ({conjunto.clave})...")
-    info = descargar.archivo_vigente(anio, avisar, conjunto.patron)
-    destino_csv = os.path.join(CRUDOS, info["nombre"])
-    avisar(f"MEF publica {info['nombre']}: {info['bytes']:,} bytes, "
-           f"modificado {info['modificado']}.")
-    marcar(1, "hecho", f"{tema.miles(info['bytes']/1e6)} MB · {info['modificado'][:16]}")
+    avisar(f"1/5  Consultando qué publicó el MEF ({conjunto.clave}, "
+           f"{anios[0]}-{anios[-1]})...")
+    disponibles = []
+    for i, a in enumerate(anios, 1):
+        revisar(cancelado)
+        marcar(1, "curso", f"{a} · {i} de {len(anios)}")
+        info = descargar.resolver_anio(a, conjunto.candidatos(a), avisar=None,
+                                       cancelado=cancelado)
+        if not info:
+            avisar(f"  {a}: el MEF no lo publica.")
+            continue
+        disponibles.append((a, info))
+    if not disponibles:
+        raise RuntimeError("el MEF no publica ninguno de los años pedidos.")
+    total_bytes = sum(i["bytes"] for _, i in disponibles)
+    avisar(f"     {len(disponibles)} año(s), "
+           f"{tema.miles(total_bytes/1e9, 1)} GB en total.")
+    marcar(1, "hecho", f"{len(disponibles)} año(s) · "
+                       f"{tema.miles(total_bytes/1e9, 1)} GB")
 
-    # --- 2. descargar ---------------------------------------------------
+    # --- 2 y 3. descargar y filtrar, anio por anio ----------------------
     marcar(2, "curso")
     avisar("")
-    avisar("2/5  Descargando el archivo del MEF...")
-    al_dia = descargar.ya_esta_al_dia(destino_csv, info)
-    info["desde_cache"] = al_dia
-    if al_dia:
-        avisar("el archivo local ya es ese mismo corte: no hace falta descargar.")
-        marcar(2, "salteado", "ya estaba descargado")
-    else:
-        descargar.bajar(info, destino_csv, avisar=avisar, progreso=progreso,
-                        cancelado=cancelado)
-        marcar(2, "hecho", f"{tema.miles(info['bytes']/1e6)} MB verificados")
-    info["ruta"] = destino_csv
+    avisar("2/5  Descargando y filtrando cada año...")
+    caches, reutilizados = [], 0
+    for i, (a, info) in enumerate(disponibles, 1):
+        revisar(cancelado)
+        marcar(2, "curso", f"{a} · {i} de {len(disponibles)}")
+        cache, venia = _procesar_anio(conjunto, a, info, avisar, progreso,
+                                      cancelado, borrar_crudos)
+        caches.append((a, cache, info))
+        reutilizados += bool(venia)
+    marcar(2, "hecho", f"{len(caches)} año(s)" +
+           (f" · {reutilizados} reutilizados" if reutilizados else ""))
 
-    # --- 3. filtrar -----------------------------------------------------
     marcar(3, "curso")
     avisar("")
-    avisar("3/5  Filtrando Cusco (código 08) del CSV completo...")
-    filas, lectura = procesar.leer_cusco(info["ruta"], conjunto, avisar=avisar,
-                                        cancelado=cancelado)
-    avisar(f"     {lectura['filas_csv']:,} filas en el archivo, "
-           f"{lectura['filas_cusco']:,} de Cusco "
-           f"({100*lectura['filas_cusco']/max(lectura['filas_csv'],1):.2f} %).")
-    tabla = procesar.armar_tabla(filas, info, conjunto)
-    resumen = procesar.resumir(tabla, conjunto)
-    resumen.update(lectura)
-    resumen["corte"] = info.get("modificado", "")
-    resumen["archivo"] = info.get("nombre", "")
-    resumen["desde_cache"] = info.get("desde_cache", False)
+    avisar("3/5  Uniendo los años...")
+    ultimo = caches[-1][2]
+    resumen = _resumir_varios(caches, conjunto)
+    resumen["corte"] = ultimo.get("modificado", "")
+    resumen["archivo"] = ultimo.get("nombre", "")
+    resumen["anios"] = [a for a, _, _ in caches]
     marcar(3, "hecho", f"{tema.miles(resumen['filas'])} filas · "
-                       f"meses {min(resumen['por_mes'])} a {resumen['mes_max']}")
+                       f"{len(caches)} año(s)")
+    avisar(f"     {tema.miles(resumen['filas'])} filas de Cusco en total.")
 
     # --- 4. comparar ----------------------------------------------------
     marcar(4, "curso")
@@ -241,13 +318,28 @@ def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
            f"{len(avisos)-1} mes(es) revisados" if avisos else "sin revisiones")
 
     # --- 5. publicar ----------------------------------------------------
-    revisar(cancelado)   # ultimo punto de salida: despues ya se escribe
+    revisar(cancelado)
     marcar(5, "curso")
     avisar("")
     avisar("5/5  Escribiendo el parquet (reemplazo atómico)...")
-    procesar.escribir(tabla, destino_parquet, avisar=avisar)
-    dicc = _diccionario(destino_parquet, info, resumen, conjunto)
-    registro.anexar(reg, info, resumen)
+    tmp = destino_parquet + ".tmp"
+    os.makedirs(os.path.dirname(destino_parquet) or ".", exist_ok=True)
+    escritor = None
+    try:
+        # de a un anio por vez: el historico de gasto no entra entero en memoria
+        for a, cache, _ in caches:
+            t = pq.read_table(cache)
+            if escritor is None:
+                escritor = pq.ParquetWriter(tmp, t.schema, compression="snappy")
+            escritor.write_table(t)
+            del t
+    finally:
+        if escritor is not None:
+            escritor.close()
+    procesar.reemplazar(tmp, destino_parquet, avisar=avisar)
+
+    dicc = _diccionario(destino_parquet, ultimo, resumen, conjunto)
+    registro.anexar(reg, ultimo, resumen)
     avisar(f"     diccionario: {dicc}")
     avisar(f"     registro de cortes: {reg}")
     resumen["parquet"] = destino_parquet
@@ -255,15 +347,55 @@ def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
     return resumen
 
 
+def _resumir_varios(caches, conjunto):
+    """Resumen agregado de todos los anios, leyendolos de a uno."""
+    import collections
+    import pyarrow.parquet as pq
+    filas = 0
+    totales = collections.Counter()
+    por_mes = collections.defaultdict(lambda: [0, 0.0, 0.0, 0.0])
+    mes_max = 0
+    for _, cache, _ in caches:
+        t = pq.read_table(cache)
+        filas += t.num_rows
+        for m in conjunto.montos:
+            totales[m] += sum(t.column(m).to_pylist())
+        ano = t.column(conjunto.col_ano).to_pylist()
+        mes = t.column(conjunto.col_mes).to_pylist()
+        pia = t.column("MONTO_PIA").to_pylist()
+        pim = t.column("MONTO_PIM").to_pylist()
+        pri = t.column(conjunto.principal).to_pylist()
+        # clave (anio, mes): ver la nota en registro.py
+        for y_, x, a_, i_, r_ in zip(ano, mes, pia, pim, pri):
+            v = por_mes[(y_, x)]
+            v[0] += 1; v[1] += a_; v[2] += i_; v[3] += r_
+        mes_max = max(mes_max, max(mes) if mes else 0)
+        del t
+    return {"conjunto": conjunto.clave, "filas": filas, "mes_max": mes_max,
+            "pia": totales.get("MONTO_PIA", 0.0),
+            "pim_vigente": totales.get("MONTO_PIM", 0.0),
+            "principal": totales.get(conjunto.principal, 0.0),
+            "etiqueta_principal": conjunto.etiqueta_principal,
+            "totales": dict(totales),
+            "por_mes": {m: v for m, v in sorted(por_mes.items())},
+            "filas_csv": 0, "filas_cusco": filas,
+            "malformadas": 0, "ilegibles": 0, "desde_cache": False}
+
+
 def _cli():
     destino = anio = None
-    clave = "ingreso"
+    clave, anios = "ingreso", None
     args = sys.argv[1:]
     for i, a in enumerate(args):
         if a == "--parquet" and i + 1 < len(args):
             destino = args[i + 1]
         elif a == "--anio" and i + 1 < len(args):
             anio = int(args[i + 1])
+        elif a == "--desde" and i + 1 < len(args):
+            anios = list(range(int(args[i + 1]), datetime.date.today().year + 1))
+        elif a == "--historico":
+            anios = list(range(conjuntos.ANIO_INICIAL,
+                               datetime.date.today().year + 1))
         elif a == "--conjunto" and i + 1 < len(args):
             clave = args[i + 1]
         elif a in ("-h", "--help"):
@@ -279,7 +411,8 @@ def _cli():
         print(f"\r     {100*hecho//max(total,1):3d} %  {hecho:,} / {total:,} bytes",
               end="", flush=True)
     try:
-        r = correr(destino, avisar=print, progreso=barra, anio=anio, conjunto=conjunto)
+        r = correr(destino, avisar=print, progreso=barra, anio=anio,
+                   anios=anios, conjunto=conjunto)
     except Exception as e:
         print()
         print("FALLO:", e, file=sys.stderr)

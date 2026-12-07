@@ -124,6 +124,23 @@ def _cabecera(nombre):
                 "etag": (h.get("ETag") or "").strip('"')}
 
 
+def resolver_anio(anio, candidatos, avisar=print, cancelado=None):
+    """Datos del archivo de ese anio, probando los nombres posibles.
+
+    Devuelve None si el MEF no publica ese anio (todos dan 404).
+    """
+    for nombre in candidatos:
+        try:
+            info = cabecera_remota(nombre, avisar=avisar, cancelado=cancelado)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                continue
+            raise
+        if info["bytes"]:
+            return info
+    return None
+
+
 def archivo_vigente(anio=None, avisar=print, patron="{anio}-Ingreso-Diario.csv"):
     """Nombre del diario a usar, sin hardcodear el anio (PLAN.md §8.7).
 

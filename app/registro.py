@@ -15,8 +15,11 @@ import csv, datetime, os
 # "principal" es el monto que encabeza el conjunto: recaudado en ingreso,
 # devengado en gasto. Los registros viejos lo llamaban "recaudado"; al leer se
 # aceptan los dos nombres para no perder la historia ya acumulada.
+# La clave es ANIO + MES, no solo el mes: con la serie historica, enero de
+# 2023 y enero de 2026 caerian en el mismo cajon y cualquier comparacion daria
+# diferencias de miles de millones que no serian revisiones de nada.
 CAMPOS = ["fecha_ejecucion", "archivo", "corte_mef", "etag",
-          "mes", "filas", "pia", "pim_vigente", "principal"]
+          "anio", "mes", "filas", "pia", "pim_vigente", "principal"]
 
 
 def anexar(ruta, info_corte, resumen):
@@ -28,12 +31,12 @@ def anexar(ruta, info_corte, resumen):
         w = csv.DictWriter(f, fieldnames=CAMPOS)
         if nuevo:
             w.writeheader()
-        for mes, v in resumen["por_mes"].items():
+        for (anio, mes), v in resumen["por_mes"].items():
             w.writerow({"fecha_ejecucion": ahora,
                         "archivo": info_corte.get("nombre", ""),
                         "corte_mef": info_corte.get("modificado", ""),
                         "etag": info_corte.get("etag", ""),
-                        "mes": mes, "filas": v[0],
+                        "anio": anio, "mes": mes, "filas": v[0],
                         "pia": round(v[1], 2), "pim_vigente": round(v[2], 2),
                         "principal": round(v[3], 2)})
     return ruta
@@ -53,9 +56,9 @@ def _ultima_corrida(ruta):
     previas = [r for r in filas if r["fecha_ejecucion"] == ultima]
     return {"cuando": ultima,
             "corte": previas[0]["corte_mef"],
-            "meses": {int(r["mes"]): (float(r["pim_vigente"]),
-                                      float(r.get("principal")
-                                            or r.get("recaudado") or 0))
+            "meses": {(int(r.get("anio") or 0), int(r["mes"])):
+                      (float(r["pim_vigente"]),
+                       float(r.get("principal") or r.get("recaudado") or 0))
                       for r in previas}}
 
 
@@ -68,19 +71,22 @@ def revisiones(ruta, resumen, tolerancia=0.01):
     previo = _ultima_corrida(ruta)
     if not previo or not previo["meses"]:
         return []
-    abierto = max(previo["meses"])
+    abierto = max(previo["meses"])          # el (anio, mes) mas reciente
     avisos = []
-    for mes, (pim_v, rec_v) in sorted(previo["meses"].items()):
-        if mes == abierto:
+    for (anio, mes), (pim_v, rec_v) in sorted(previo["meses"].items()):
+        if (anio, mes) == abierto:
             continue
-        actual = resumen["por_mes"].get(mes)
+        actual = resumen["por_mes"].get((anio, mes))
         if actual is None:
-            avisos.append(f"el mes {mes:02d} estaba en el corte anterior y ya no esta.")
+            # el anio puede no estar en esta corrida: no es una revision
+            if anio in {a for a, _ in resumen["por_mes"]}:
+                avisos.append(f"{anio}-{mes:02d} estaba en el corte anterior "
+                              "y ya no esta.")
             continue
         d_pim, d_rec = actual[2] - pim_v, actual[3] - rec_v
         if abs(d_pim) > tolerancia or abs(d_rec) > tolerancia:
             avisos.append(
-                f"mes {mes:02d} revisado por el MEF: "
+                f"{anio}-{mes:02d} revisado por el MEF: "
                 f"PIM {d_pim:+,.0f} / ejecutado {d_rec:+,.0f}")
     if avisos:
         avisos.insert(0, f"comparado contra el corte del {previo['corte']} "

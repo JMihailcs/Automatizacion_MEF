@@ -168,21 +168,23 @@ def armar_tabla(filas, info_corte, conjunto):
 def resumir(tabla, conjunto):
     """Los numeros que el tablero deberia reproducir."""
     import collections
+    ano = tabla.column(conjunto.col_ano).to_pylist()
     mes = tabla.column(conjunto.col_mes).to_pylist()
     pia = tabla.column("MONTO_PIA").to_pylist()
     pim = tabla.column("MONTO_PIM").to_pylist()
     pri = tabla.column(conjunto.principal).to_pylist()
 
+    # la clave es (anio, mes): ver la nota en registro.py
     por_mes = collections.defaultdict(lambda: [0, 0.0, 0.0, 0.0])
-    for m, a, i, r in zip(mes, pia, pim, pri):
-        v = por_mes[m]
+    for y, m, a, i, r in zip(ano, mes, pia, pim, pri):
+        v = por_mes[(y, m)]
         v[0] += 1; v[1] += a; v[2] += i; v[3] += r
 
     totales = {m: sum(tabla.column(m).to_pylist()) for m in conjunto.montos}
     return {"conjunto": conjunto.clave,
             "filas": tabla.num_rows,
             "anio": tabla.column(conjunto.col_ano).to_pylist()[0] if tabla.num_rows else 0,
-            "mes_max": max(por_mes) if por_mes else 0,
+            "mes_max": max(m for _, m in por_mes) if por_mes else 0,
             "pia": totales.get("MONTO_PIA", 0.0),
             "pim_vigente": totales.get("MONTO_PIM", 0.0),
             "principal": totales.get(conjunto.principal, 0.0),
@@ -197,7 +199,12 @@ def escribir(tabla, destino, avisar=print, intentos=5, espera=3):
     tmp = destino + ".tmp"
     # snappy y no zstd: es lo que todas las versiones de Power BI leen sin drama
     pq.write_table(tabla, tmp, compression="snappy")
+    return reemplazar(tmp, destino, avisar, intentos, espera)
 
+
+def reemplazar(tmp, destino, avisar=print, intentos=5, espera=3):
+    """Pone tmp en el lugar de destino, o deja el destino anterior intacto."""
+    os.makedirs(os.path.dirname(destino) or ".", exist_ok=True)
     for i in range(1, intentos + 1):
         try:
             os.replace(tmp, destino)

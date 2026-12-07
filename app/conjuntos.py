@@ -27,15 +27,19 @@ equivalente para gasto, tratar sus cifras como preliminares.
 
 DEPTO_CUSCO = "08"
 
+# El MEF publica desde 2009. Verificado el 2026-12-07: el esquema es IDENTICO
+# en los 18 anios, tanto en ingreso (36 columnas) como en gasto (63).
+ANIO_INICIAL = 2009
+
 
 class Conjunto:
-    def __init__(self, clave, titulo, subtitulo, patron, columnas, col_ano,
+    def __init__(self, clave, titulo, subtitulo, patrones, columnas, col_ano,
                  col_mes, montos, principal, etiqueta_principal, mes_apertura,
                  cols_depto, parquet):
         self.clave = clave
         self.titulo = titulo                    # el titular de la ventana
         self.subtitulo = subtitulo
-        self.patron = patron                    # nombre del archivo del MEF
+        self.patrones = patrones                # como se llama el archivo segun el anio
         self.columnas = columnas
         self.col_ano = col_ano
         self.col_mes = col_mes
@@ -46,8 +50,14 @@ class Conjunto:
         self.cols_depto = cols_depto            # basta que UNA sea Cusco
         self.parquet = parquet
 
-    def archivo(self, anio):
-        return self.patron.format(anio=anio)
+    def candidatos(self, anio):
+        """Nombres posibles del archivo de ese anio, en orden de preferencia.
+
+        Medido el 2026-12-07: 2009-2023 usan "<anio>-<Tipo>.csv", 2024 usa
+        "-Mensual" y 2025-2026 usan "-Diario". No hay una regla fija, asi que
+        se prueban los tres y gana el primero que exista.
+        """
+        return [p.format(anio=anio) for p in self.patrones]
 
     def indice(self, nombre):
         return self.columnas.index(nombre)
@@ -110,7 +120,8 @@ INGRESO = Conjunto(
     titulo="INGRESOS PÚBLICOS\nDE CUSCO",
     subtitulo="Unidades ejecutoras registradas en Cusco. No incluye lo que "
               "SUNAT recauda en Cusco.",
-    patron="{anio}-Ingreso-Diario.csv",
+    patrones=["{anio}-Ingreso-Diario.csv", "{anio}-Ingreso-Mensual.csv",
+              "{anio}-Ingreso.csv"],
     columnas=COLUMNAS_INGRESO,
     col_ano="ANO_DOC", col_mes="MES_DOC",
     montos=["MONTO_PIA", "MONTO_PIM", "MONTO_RECAUDADO"],
@@ -125,7 +136,8 @@ GASTO = Conjunto(
     titulo="GASTO PÚBLICO\nEN CUSCO",
     subtitulo="Gasto de las unidades ejecutoras registradas en Cusco, igual "
               "que ingresos.",
-    patron="{anio}-Gasto-Diario.csv",
+    patrones=["{anio}-Gasto-Diario.csv", "{anio}-Gasto-Mensual.csv",
+              "{anio}-Gasto.csv"],
     columnas=COLUMNAS_GASTO,
     col_ano="ANO_EJE", col_mes="MES_EJE",
     montos=["MONTO_PIA", "MONTO_PIM", "MONTO_CERTIFICADO",
