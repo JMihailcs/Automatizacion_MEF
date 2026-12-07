@@ -13,6 +13,7 @@ a repartir un token dentro de cada instalacion.
 import json, os, ssl, subprocess, sys, tempfile, urllib.error, urllib.request
 
 import version
+import tema
 
 API = "https://api.github.com/repos/{repo}/releases/latest"
 LISTA = "https://api.github.com/repos/{repo}/releases?per_page={n}"
@@ -115,7 +116,7 @@ def descargar(nueva, progreso=None):
     if nueva["bytes"] and real != nueva["bytes"]:
         os.remove(destino)
         raise RuntimeError(
-            f"el instalador se bajo incompleto ({real:,} de {nueva['bytes']:,} bytes). "
+            f"el instalador se bajo incompleto ({tema.miles(real)} de {tema.miles(nueva['bytes'])} bytes). "
             "No se ejecuta.")
     return destino
 
@@ -140,5 +141,5 @@ if __name__ == "__main__":
         print(f"version {version.VERSION}: no hay nada nuevo "
               f"(o REPO esta vacio en version.py)")
         sys.exit(0)
-    print(f"hay version {n['version']}: {n['nombre']} ({n['bytes']:,} bytes)")
+    print(f"hay version {n['version']}: {n['nombre']} ({tema.miles(n['bytes'])} bytes)")
     print(n["notas"][:400])

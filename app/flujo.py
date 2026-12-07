@@ -408,7 +408,7 @@ def _cli():
     conjunto = conjuntos.TODOS[clave]
 
     def barra(hecho, total):
-        print(f"\r     {100*hecho//max(total,1):3d} %  {hecho:,} / {total:,} bytes",
+        print(f"\r     {100*hecho//max(total,1):3d} %  {tema.miles(hecho)} / {tema.miles(total)} bytes",
               end="", flush=True)
     try:
         r = correr(destino, avisar=print, progreso=barra, anio=anio,

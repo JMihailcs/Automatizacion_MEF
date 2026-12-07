@@ -22,6 +22,7 @@ import datetime, json, os, socket, time
 import urllib.error, urllib.request
 
 from cancelar import Cancelado, revisar
+import tema
 
 BASE = "https://fs.datosabiertos.mef.gob.pe/datastorefiles/"
 AGENTE = "automatizacion-mef/1.0 (Camara de Comercio del Cusco)"
@@ -233,8 +234,8 @@ def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
         if ya == total:
             break
         if ya > total:
-            avisar(f"el archivo local ({ya:,} B) es mas grande que el del MEF "
-                   f"({total:,} B): se baja de cero.")
+            avisar(f"el archivo local ({tema.miles(ya)} B) es mas grande que el del MEF "
+                   f"({tema.miles(total)} B): se baja de cero.")
             os.remove(destino)
             ya = 0
         if ya > previo:
@@ -243,7 +244,7 @@ def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
         if fallidos >= SIN_AVANCE:
             break
         if fallidos or ya:
-            avisar(f"{ya:,} de {total:,} bytes ({100*ya//max(total,1)} %)"
+            avisar(f"{tema.miles(ya)} de {tema.miles(total)} bytes ({100*ya//max(total,1)} %)"
                    + (f" · {fallidos} intento(s) seguidos sin avanzar" if fallidos else ""))
         try:
             cab = {"Range": f"bytes={ya}-",
@@ -279,7 +280,7 @@ def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
                         progreso(ya, total)
         except Cancelado:
             # el pedazo bajado queda en disco y la proxima corrida lo reanuda
-            avisar(f"cancelado: quedan {os.path.getsize(destino):,} bytes "
+            avisar(f"cancelado: quedan {tema.miles(os.path.getsize(destino))} bytes "
                    "en disco para reanudar despues.")
             raise
         except (urllib.error.URLError, OSError, TimeoutError) as e:
@@ -293,13 +294,13 @@ def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
     final = os.path.getsize(destino) if os.path.exists(destino) else 0
     if final != total:
         raise RuntimeError(
-            f"descarga incompleta: {final:,} de {total:,} bytes "
+            f"descarga incompleta: {tema.miles(final)} de {tema.miles(total)} bytes "
             f"({100*final//max(total,1)} %) tras {SIN_AVANCE} intentos seguidos sin "
             f"avanzar. NO se procesa: un CSV truncado da menos filas sin dar error.\n"
             f"Lo descargado queda en disco: al volver la conexion, el botón "
             f"reanuda desde ahí.")
     _guardar_meta(destino, info, completo=True)
-    avisar(f"descarga completa y verificada: {final:,} bytes.")
+    avisar(f"descarga completa y verificada: {tema.miles(final)} bytes.")
     return info
 
 
@@ -307,7 +308,7 @@ def obtener(carpeta, avisar=print, progreso=None, anio=None):
     """Deja el diario del anio vigente en carpeta/ y devuelve su info de corte."""
     info = archivo_vigente(anio, avisar)
     destino = os.path.join(carpeta, info["nombre"])
-    avisar(f"MEF publica {info['nombre']}: {info['bytes']:,} bytes, "
+    avisar(f"MEF publica {info['nombre']}: {tema.miles(info['bytes'])} bytes, "
            f"modificado {info['modificado']}.")
     if ya_esta_al_dia(destino, info):
         avisar("el archivo local ya es ese mismo corte: no hace falta bajar 371 MB.")
@@ -323,7 +324,7 @@ if __name__ == "__main__":
     import sys
     carpeta = sys.argv[1] if len(sys.argv) > 1 else "datos/crudos"
     def barra(hecho, total):
-        print(f"\r  {100*hecho//max(total,1):3d} %  {hecho:,} / {total:,}", end="")
+        print(f"\r  {100*hecho//max(total,1):3d} %  {tema.miles(hecho)} / {tema.miles(total)}", end="")
     i = obtener(carpeta, progreso=barra)
     print()
     print(i["ruta"])

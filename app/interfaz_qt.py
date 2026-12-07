@@ -896,7 +896,7 @@ class Ventana(QWidget):
         if QMessageBox.question(
                 self, "Actualizar",
                 f"Se descargará la versión {self.nueva['version']} "
-                f"({self.nueva['bytes']/1e6:,.0f} MB) y el programa se cerrará "
+                f"({tema.miles(self.nueva['bytes']/1e6)} MB) y el programa se cerrará "
                 f"para instalarla.\n\n¿Continuar?") != QMessageBox.StandardButton.Yes:
             return
         self.btn_nueva.setEnabled(False)

@@ -27,6 +27,7 @@ import csv, datetime, os, time
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+import tema
 from cancelar import revisar
 from conjuntos import DEPTO_CUSCO
 
@@ -80,7 +81,7 @@ def leer_cusco(ruta_csv, conjunto, avisar=print, cancelado=None):
             if tot % 200_000 == 0:
                 revisar(cancelado)
                 if avisar and tot % 1_000_000 == 0:
-                    avisar(f"  leidas {tot:,} filas, {len(filas):,} de Cusco...")
+                    avisar(f"  leidas {tema.miles(tot)} filas, {tema.miles(len(filas))} de Cusco...")
 
     if not filas:
         raise RuntimeError(
@@ -88,9 +89,9 @@ def leer_cusco(ruta_csv, conjunto, avisar=print, cancelado=None):
             f"quedo truncada, o el MEF cambio el codigo de departamento "
             f"(se busco '{DEPTO_CUSCO}' en {conjunto.cols_depto}).")
     if malformadas:
-        avisar(f"AVISO: {malformadas:,} filas con numero de columnas distinto; se omitieron.")
+        avisar(f"AVISO: {tema.miles(malformadas)} filas con numero de columnas distinto; se omitieron.")
     if ilegibles:
-        avisar(f"AVISO: {ilegibles:,} filas con texto ilegible en EJECUTORA_NOMBRE. "
+        avisar(f"AVISO: {tema.miles(ilegibles)} filas con texto ilegible en EJECUTORA_NOMBRE. "
                "El CSV puede haber dejado de ser UTF-8.")
     return filas, {"filas_csv": tot, "filas_cusco": len(filas),
                    "malformadas": malformadas, "ilegibles": ilegibles}
@@ -208,7 +209,7 @@ def reemplazar(tmp, destino, avisar=print, intentos=5, espera=3):
     for i in range(1, intentos + 1):
         try:
             os.replace(tmp, destino)
-            avisar(f"parquet escrito: {destino} ({os.path.getsize(destino):,} bytes)")
+            avisar(f"parquet escrito: {destino} ({tema.miles(os.path.getsize(destino))} bytes)")
             return destino
         except PermissionError:
             if i == intentos:
