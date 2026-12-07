@@ -104,21 +104,27 @@ except RuntimeError as e:
             "incompleto" in str(e))
 
 print("\nHistorial de versiones")
+# la version instalada sale de version.py, no escrita a mano: si no, la
+# prueba se rompe cada vez que se publica una version nueva
+INSTALADA = version.VERSION
+MAYOR = f"{version.como_tupla(INSTALADA)[0] + 1}.0.0"
+MENOR = "0.0.1"
 ESTADO["json"] = [
-    {"tag_name": "v1.3.0", "published_at": "2026-12-01T10:00:00Z", "body": "Histórico"},
-    {"tag_name": "v1.0.0", "published_at": "2026-11-01T10:00:00Z", "body": "Primera"},
-    {"tag_name": "v0.9.0", "published_at": "2026-10-01T10:00:00Z", "body": "Previa",
+    {"tag_name": f"v{MAYOR}", "published_at": "2026-12-01T10:00:00Z", "body": "Histórico"},
+    {"tag_name": f"v{INSTALADA}", "published_at": "2026-11-01T10:00:00Z", "body": "Primera"},
+    {"tag_name": f"v{MENOR}", "published_at": "2026-10-01T10:00:00Z", "body": "Previa",
      "prerelease": True},
-    {"tag_name": "v9.9.9", "draft": True, "body": "no publicada"},
+    {"tag_name": "v99.9.9", "draft": True, "body": "no publicada"},
 ]
 actualizar.LISTA = BASE + "/repos/{repo}/releases?per_page={n}"
 h = actualizar.historial("x/y")
 revisar("devuelve las versiones publicadas", len(h) == 3, f"({len(h)})")
-revisar("descarta los borradores", all(x["version"] != "9.9.9" for x in h))
+revisar("descarta los borradores", all(x["version"] != "99.9.9" for x in h))
 revisar("ordena de la mas nueva a la mas vieja",
-        [x["version"] for x in h] == ["1.3.0", "1.0.0", "0.9.0"])
-revisar("marca cual es la instalada", [x["version"] for x in h if x["actual"]] == ["1.0.0"])
-revisar("marca cual es mas nueva", [x["version"] for x in h if x["mas_nueva"]] == ["1.3.0"])
+        [x["version"] for x in h] == [MAYOR, INSTALADA, MENOR])
+revisar("marca cual es la instalada",
+        [x["version"] for x in h if x["actual"]] == [INSTALADA])
+revisar("marca cual es mas nueva", [x["version"] for x in h if x["mas_nueva"]] == [MAYOR])
 revisar("REPO vacio: historial vacio", actualizar.historial("") == [])
 
 srv.shutdown()
