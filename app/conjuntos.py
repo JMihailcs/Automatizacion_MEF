@@ -35,7 +35,7 @@ ANIO_INICIAL = 2009
 class Conjunto:
     def __init__(self, clave, titulo, subtitulo, patrones, columnas, col_ano,
                  col_mes, montos, principal, etiqueta_principal, mes_apertura,
-                 cols_depto, parquet):
+                 cols_depto, parquet, mb_por_anio):
         self.clave = clave
         self.titulo = titulo                    # el titular de la ventana
         self.subtitulo = subtitulo
@@ -49,6 +49,7 @@ class Conjunto:
         self.mes_apertura = mes_apertura        # donde vive MONTO_PIA
         self.cols_depto = cols_depto            # basta que UNA sea Cusco
         self.parquet = parquet
+        self.mb_por_anio = mb_por_anio          # medido, para estimar la descarga
 
     def candidatos(self, anio):
         """Nombres posibles del archivo de ese anio, en orden de preferencia.
@@ -129,6 +130,7 @@ INGRESO = Conjunto(
     mes_apertura=1,
     cols_depto=["DEPARTAMENTO_EJECUTORA"],
     parquet="cusco_ingresos.parquet",
+    mb_por_anio=410,      # medido 2026-12-07: 7,4 GB entre 18 anios
 )
 
 GASTO = Conjunto(
@@ -152,6 +154,7 @@ GASTO = Conjunto(
     # departamento (ANA, SERNANP, MIDIS). Ver PLAN.md §12.
     cols_depto=["DEPARTAMENTO_EJECUTORA"],
     parquet="cusco_gastos.parquet",
+    mb_por_anio=7500,     # medido 2026-12-07: 135 GB entre 18 anios
 )
 
 TODOS = {c.clave: c for c in (INGRESO, GASTO)}

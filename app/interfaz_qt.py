@@ -9,17 +9,17 @@ El trabajo pesado corre en un QThread y se comunica por senales. Si corriera
 en el hilo de la ventana, Windows la pintaria como "no responde" durante los
 minutos que toma descargar el archivo del MEF.
 """
-import os, sys, traceback
+import datetime, os, sys, traceback
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "app"))
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QFont, QFontDatabase, QIcon
-from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QGridLayout,
-                               QHBoxLayout, QLabel, QMessageBox, QProgressBar,
-                               QPlainTextEdit, QPushButton, QSizePolicy,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame,
+                               QGridLayout, QHBoxLayout, QLabel, QMessageBox,
+                               QProgressBar, QPlainTextEdit, QPushButton,
+                               QSizePolicy, QVBoxLayout, QWidget)
 
 import actualizar, conjuntos, descargar, flujo, tema, version
 from cancelar import Cancelado
@@ -38,14 +38,16 @@ class Trabajador(QThread):
     fallo = Signal(str)
     cancelado = Signal()
 
-    def __init__(self, destino, conjunto, padre=None):
+    def __init__(self, destino, conjunto, anios, padre=None):
         super().__init__(padre)
         self.destino = destino
         self.conjunto = conjunto
+        self.anios = anios
 
     def run(self):
         try:
             r = flujo.correr(self.destino, conjunto=self.conjunto,
+                             anios=self.anios,
                              avisar=self.log.emit,
                              progreso=lambda h, t: self.progreso.emit(h, t),
                              paso=lambda n, e, d: self.paso.emit(n, e, d),
@@ -225,6 +227,18 @@ class Ventana(QWidget):
         QPushButton#tab:checked {{ color:{tema.AZUL};
                                    border-bottom:2px solid {tema.AZUL};
                                    font-weight:700; }}
+        QComboBox#periodo {{
+            background:{tema.FONDO}; color:{tema.TINTA};
+            border:1px solid {tema.LINEA}; border-radius:6px;
+            padding:6px 10px; margin:0 12px 0 8px;
+            font-family:"{self.mono}"; font-size:8pt; min-width:150px; }}
+        QComboBox#periodo:hover {{ border-color:{tema.AZUL}; }}
+        QComboBox#periodo::drop-down {{ border:none; width:22px; }}
+        QComboBox#periodo QAbstractItemView {{
+            background:{tema.FONDO}; color:{tema.TINTA};
+            border:1px solid {tema.LINEA};
+            selection-background-color:{tema.AZUL_SUAVE};
+            selection-color:{tema.TINTA}; outline:none; }}
         QFrame#tarjeta {{ background:{tema.FONDO_ALT};
                           border:1px solid {tema.LINEA}; border-radius:10px; }}
         QFrame#banda {{ background:{tema.AZUL_SUAVE};
@@ -286,9 +300,48 @@ class Ventana(QWidget):
             self.tabs[c.clave] = b
             h.addWidget(b)
         h.addStretch(1)
+        h.addWidget(self._mono("PERIODO"))
+        self.periodo = QComboBox()
+        self.periodo.setObjectName("periodo")
+        self.periodo.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.periodo.currentIndexChanged.connect(self._cambiar_periodo)
+        h.addWidget(self.periodo)
         self.lbl_peso = self._mono("")
         h.addWidget(self.lbl_peso)
         return w
+
+    def _anios_elegidos(self):
+        """Lista de años segun la opcion elegida."""
+        hoy = datetime.date.today().year
+        desde = self.periodo.currentData()
+        return list(range(desde, hoy + 1))
+
+    def _llenar_periodos(self):
+        """Las opciones dependen del año en curso, no van escritas a mano."""
+        hoy = datetime.date.today().year
+        self.periodo.blockSignals(True)
+        self.periodo.clear()
+        self.periodo.addItem(f"Solo {hoy}", hoy)
+        self.periodo.addItem(f"Desde {hoy - 4}", hoy - 4)
+        self.periodo.addItem(f"Todo · {conjuntos.ANIO_INICIAL}–{hoy}",
+                             conjuntos.ANIO_INICIAL)
+        self.periodo.blockSignals(False)
+
+    def _cambiar_periodo(self):
+        """Actualiza el aviso de cuanto hay que descargar la primera vez."""
+        if not hasattr(self, "lbl_peso"):
+            return
+        n = len(self._anios_elegidos())
+        mb = n * self.conjunto.mb_por_anio
+        texto = (f"{n} AÑO(S) · ≈ {tema.miles(mb/1000, 1)} GB" if mb >= 1000
+                 else f"{n} AÑO(S) · ≈ {tema.miles(mb)} MB")
+        # con mas de un año solo pesa asi la PRIMERA vez: despues se reutiliza
+        if n > 1:
+            texto += " LA PRIMERA VEZ"
+        self.lbl_peso.setText(texto)
+        grande = mb >= 20000
+        self.lbl_peso.setStyleSheet(
+            f"color:{tema.AVISO if grande else tema.TINTA_TENUE};")
 
     def _cambiar_conjunto(self, clave):
         if self.trabajador and self.trabajador.isRunning():
@@ -302,6 +355,8 @@ class Ventana(QWidget):
 
     def _aplicar_conjunto(self):
         c = self.conjunto
+        self._llenar_periodos()
+        self._cambiar_periodo()
         l1, l2 = c.titulo.split("\n")
         self.t1.setText(l1)
         self.t2.setText(l2)
@@ -317,11 +372,6 @@ class Ventana(QWidget):
         r = self.cfg["parquet"][c.clave]
         self.lbl_ruta.setText(self._corta(r))
         self.lbl_ruta.setToolTip(r)
-        # el aviso de peso importa: gasto son 9,4 GB contra 390 MB de ingreso
-        self.lbl_peso.setText("≈ 9,4 GB · PUEDE TARDAR MÁS DE UNA HORA"
-                              if c.clave == "gasto" else "≈ 390 MB")
-        self.lbl_peso.setStyleSheet(
-            f"color:{tema.AVISO if c.clave == 'gasto' else tema.TINTA_TENUE};")
 
     def _titular(self):
         w = QWidget()
@@ -521,8 +571,10 @@ class Ventana(QWidget):
             return
         self.boton.setEnabled(False)
         self.btn_ruta.setEnabled(False)
+        self.periodo.setEnabled(False)
         self.btn_cancelar.show()
         self.stepper.reiniciar()
+        self._ctx_anio = ""
         self.barra.setValue(0)
         self.barra.hide()
         self.log.clear()
@@ -530,9 +582,9 @@ class Ventana(QWidget):
         self.lbl_estado.setStyleSheet(f"color:{tema.AZUL};")
 
         self.trabajador = Trabajador(self.cfg["parquet"][self.conjunto.clave],
-                                     self.conjunto, self)
+                                     self.conjunto, self._anios_elegidos(), self)
         self.trabajador.log.connect(self.escribir)
-        self.trabajador.paso.connect(self.stepper.marcar)
+        self.trabajador.paso.connect(self._marcar_paso)
         self.trabajador.progreso.connect(self._avance)
         self.trabajador.listo.connect(self._bien)
         self.trabajador.fallo.connect(self._mal)
@@ -546,18 +598,26 @@ class Ventana(QWidget):
             self.lbl_estado.setText("CANCELANDO…")
             self.escribir("\nCancelando: se corta al terminar el bloque en curso.")
 
+    def _marcar_paso(self, numero, estado, detalle):
+        """Guarda en qué año va, porque el avance de bytes lo pisaría."""
+        if numero == 2:
+            self._ctx_anio = detalle if estado == "curso" else ""
+        self.stepper.marcar(numero, estado, detalle)
+
     def _avance(self, hecho, total):
         self.barra.show()
         hecho, total = int(hecho), int(total)
         frac = hecho / max(total, 1)
         self.barra.setValue(int(100 * frac))
-        self.stepper.detalles[1] = (f"{tema.miles(hecho/1e6)} de "
-                                    f"{tema.miles(total/1e6)} MB")
+        bytes_ = f"{tema.miles(hecho/1e6)} de {tema.miles(total/1e6)} MB"
+        ctx = getattr(self, "_ctx_anio", "")
+        self.stepper.detalles[1] = f"{ctx} · {bytes_}" if ctx else bytes_
         self.stepper.avanzar(2, frac)
 
     def _soltar(self):
         self.boton.setEnabled(True)
         self.btn_ruta.setEnabled(True)
+        self.periodo.setEnabled(True)
         self.btn_cancelar.setEnabled(True)
         self.btn_cancelar.hide()
 
