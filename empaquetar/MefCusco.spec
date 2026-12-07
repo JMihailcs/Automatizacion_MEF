@@ -43,7 +43,9 @@ a = Analysis(
     [os.path.join(APP, "interfaz_qt.py")],
     pathex=[APP],
     binaries=[],
-    datas=[],
+    # El icono tiene que VIAJAR dentro del paquete, no solo aplicarse al .exe:
+    # la ventana lo carga en tiempo de ejecucion y sin esto no lo encuentra.
+    datas=[(os.path.join(SPECPATH, "icono.ico"), "empaquetar")],
     hiddenimports=MIOS + ["pyarrow", "pyarrow.parquet", "pyarrow.lib"],
     hookspath=[],
     runtime_hooks=[],

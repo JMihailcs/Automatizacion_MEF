@@ -20,6 +20,16 @@ APP = "MefCusco"
 RAIZ_CODIGO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def recurso(nombre):
+    """Ruta de un archivo que viaja CON el programa (el icono, por ejemplo).
+
+    Instalada, PyInstaller descomprime esos archivos en una carpeta temporal
+    que anuncia en sys._MEIPASS; buscarlos junto al codigo fuente no funciona.
+    """
+    base = getattr(sys, "_MEIPASS", None) or RAIZ_CODIGO
+    return os.path.join(base, nombre)
+
+
 def instalada():
     """True si corre dentro del ejecutable armado con PyInstaller."""
     return getattr(sys, "frozen", False)

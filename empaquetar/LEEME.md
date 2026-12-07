@@ -60,7 +60,32 @@ instalador y el nombre del archivo la toman de ahí.
    «Aplicaciones instaladas», y que el `.parquet` se escriba en
    `Documentos\MefCusco\`.
 
-## Publicar una actualización
+## Compilación automática (lo normal)
+
+Desde el 2026-12-07 hay un flujo de GitHub Actions
+(`.github/workflows/compilar.yml`) que compila en un runner de Windows:
+
+| Qué haces | Qué pasa |
+|---|---|
+| `git push` a `main` | compila y deja el instalador como **artefacto** 30 días |
+| `git tag v1.2.0 && git push origin v1.2.0` | compila y **publica la release** con el instalador |
+
+Así no hace falta una máquina Windows a mano para producir una versión. El
+flujo corre las pruebas antes de compilar, y **aborta si el tag no coincide**
+con `VERSION` en `app/version.py`, que es el error fácil de cometer.
+
+La release lleva el **SHA-256** del instalador en las notas, para poder
+comprobar que el archivo no se alteró.
+
+Para publicar la 1.2.0: subir `VERSION = "1.2.0"` en `app/version.py`, hacer
+commit, y después:
+
+```bash
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+## Compilar a mano (si hace falta)
 
 ```powershell
 gh release create v1.1.0 "empaquetar\Salida\MefCusco-Setup-1.1.0.exe" `

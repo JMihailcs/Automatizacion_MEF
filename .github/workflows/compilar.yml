@@ -1,0 +1,117 @@
+# Compila el instalador en Windows en cada cambio.
+#
+# PyInstaller no cruza plataformas: el .exe tiene que generarse en Windows.
+# Este flujo lo hace en un runner de GitHub, asi que no hace falta tener una
+# maquina Windows a mano para producir una version.
+#
+#   push a main        -> compila y deja el instalador como artefacto (30 dias)
+#   push de un tag v*  -> compila y PUBLICA la release con el instalador
+#
+# Para publicar una version:   git tag v1.2.0 && git push origin v1.2.0
+
+name: Compilar instalador
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write        # hace falta para crear la release
+
+jobs:
+  windows:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requisitos.txt pyinstaller
+
+      - name: Leer la version de app/version.py
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path app/version.py -Pattern '^VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if (-not $v) { throw "no pude leer VERSION de app/version.py" }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Version: $v"
+
+      - name: Comprobar que el tag coincide con la version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}" -replace '^v',''
+          $ver = "${{ steps.ver.outputs.version }}"
+          if ($tag -ne $ver) {
+            throw "el tag v$tag no coincide con VERSION=$ver en app/version.py"
+          }
+
+      - name: Pruebas
+        run: |
+          python pruebas/probar_descarga.py
+          python pruebas/probar_actualizacion.py
+
+      - name: Empaquetar con PyInstaller
+        run: pyinstaller empaquetar/MefCusco.spec --noconfirm --clean
+
+      - name: Comprobar que el ejecutable arranca
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist/MefCusco/MefCusco.exe")) {
+            throw "no se genero dist/MefCusco/MefCusco.exe"
+          }
+          $mb = [math]::Round((Get-ChildItem -Recurse dist/MefCusco |
+                 Measure-Object -Sum Length).Sum / 1MB, 1)
+          Write-Host "dist/MefCusco -> $mb MB"
+
+      - name: Instalar Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Compilar el instalador
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $iscc = (Get-ChildItem "${env:ProgramFiles(x86)}","$env:ProgramFiles" `
+                      -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue |
+                     Select-Object -First 1).FullName
+          }
+          if (-not $iscc) { throw "no encontre ISCC.exe" }
+          & $iscc "/DMiVersion=${{ steps.ver.outputs.version }}" empaquetar/instalador.iss
+          if ($LASTEXITCODE -ne 0) { throw "fallo Inno Setup" }
+
+      - name: Huella del instalador
+        shell: pwsh
+        run: |
+          $f = "empaquetar/Salida/MefCusco-Setup-${{ steps.ver.outputs.version }}.exe"
+          $h = (Get-FileHash $f -Algorithm SHA256).Hash
+          $mb = [math]::Round((Get-Item $f).Length / 1MB, 1)
+          Write-Host "$f  ($mb MB)"
+          Write-Host "SHA256: $h"
+          "SHA256: $h" | Out-File -FilePath huella.txt -Encoding utf8
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MefCusco-Setup-${{ steps.ver.outputs.version }}
+          path: |
+            empaquetar/Salida/*.exe
+            huella.txt
+          retention-days: 30
+
+      - name: Publicar la release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: empaquetar/Salida/*.exe
+          generate_release_notes: true
+          body_path: huella.txt

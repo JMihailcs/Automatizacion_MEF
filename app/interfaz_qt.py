@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog,
                                QPushButton, QScrollArea, QSizePolicy,
                                QVBoxLayout, QWidget)
 
-import actualizar, conjuntos, descargar, flujo, tema, version
+import actualizar, conjuntos, descargar, flujo, rutas, tema, version
 from cancelar import Cancelado
 from grafico import Grafico
 from stepper import Stepper
@@ -299,9 +299,14 @@ class Ventana(QWidget):
         # tarjeta y el grafico termina pisando las cifras de control
         self.setMinimumSize(940, 940)
         self.resize(1060, 980)
-        ico = os.path.join(RAIZ, "empaquetar", "icono.ico")
+        ico = rutas.recurso(os.path.join("empaquetar", "icono.ico"))
         if os.path.exists(ico):
-            self.setWindowIcon(QIcon(ico))
+            icono = QIcon(ico)
+            self.setWindowIcon(icono)
+            # tambien en la aplicacion: asi lo heredan los dialogos
+            app = QApplication.instance()
+            if app is not None:
+                app.setWindowIcon(icono)
         self.setObjectName("raiz")
         self.setStyleSheet(self._qss())
 
