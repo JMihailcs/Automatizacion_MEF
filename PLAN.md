@@ -384,8 +384,18 @@ significado y §4 hay que reescribirlo.
 ### D3 — la prueba de oro: PASÓ
 
 Verificado el **2026-12-07** contra «Consultar el Ingreso Presupuestal
-(Actualización Diaria)», año 2026, pliego 446. **Las doce cifras coinciden
-exactamente:**
+(Actualización Diaria)», pliego 446, en **dos años**:
+
+| Año | Unidades comparadas | Cifras | Resultado |
+|---|---|---|---|
+| 2026 | pliego + 3 ejecutoras | 12 | **todas iguales** |
+| 2023 | pliego + 8 ejecutoras | 27 | **todas iguales** |
+
+**39 cifras sin una sola diferencia.** Los dos años vienen de archivos con
+nombres distintos en la fuente —`2023-Ingreso.csv` y `2026-Ingreso-Diario.csv`—
+así que valida también la resolución de nombres por año.
+
+Detalle de 2026:
 
 | | PIA | PIM | Recaudado |
 |---|---:|---:|---:|
@@ -403,8 +413,17 @@ De paso valida el filtro por código, el parseo de las 36 columnas, los tipos y
 la agregación completa: si alguna de esas cosas estuviera mal, no cuadrarían
 cuatro ejecutoras en tres columnas cada una.
 
+Casos incómodos que también cuadraron en 2023, y que habrían delatado
+cualquier error de agregación:
+
+| Ejecutora | PIA | PIM | Recaudado |
+|---|---:|---:|---:|
+| 300-796 Educación | 157.302 | 279.086 | 14.089.620 |
+| 312-1644 UGEL Cusco | 115.752 | 579.802 | 551.879 |
+| 200-795 Transportes | 107.383.552 | 103.152.698 | 97.243.635 |
+
 Para repetirlo en otro año o con otra ejecutora:
-`python diagnostico/d3_contraste.py --anio 2023`
+`python diagnostico/d3_contraste.py --anio 2019`
 
 ### Lo que decía antes de verificarlo
 
