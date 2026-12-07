@@ -1,4 +1,4 @@
-; Instalador de MEF Cusco. Se compila con Inno Setup 6 (ISCC.exe).
+﻿; Instalador de MEF Cusco. Se compila con Inno Setup 6 (ISCC.exe).
 ; construir.ps1 le pasa la version con /DMiVersion=...
 ;
 ; El AppId es un GUID FIJO: es lo que hace que una version nueva se instale
@@ -9,7 +9,7 @@
   #define MiVersion "0.0.0"
 #endif
 #define MiNombre "MEF Cusco"
-#define MiPublicador "Camara de Comercio del Cusco"
+#define MiPublicador "Cámara de Comercio del Cusco"
 #define MiExe "MefCusco.exe"
 
 [Setup]

@@ -5,7 +5,7 @@ La leen: la ventana (para mostrarla), el buscador de actualizaciones (para
 comparar contra GitHub), el .spec de PyInstaller y el script de Inno Setup.
 Subir de version = tocar ESTE archivo y nada mas.
 """
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 
 # Repositorio de GitHub desde donde se bajan las actualizaciones.
 # Formato "usuario/repositorio". Vacio = la app no busca actualizaciones.
@@ -16,7 +16,7 @@ REPO = "JMihailcs/Automatizacion_MEF"
 
 NOMBRE = "MEF Cusco"
 DESCRIPCION = "Presupuesto y ejecucion del MEF, filtrado a Cusco"
-PUBLICADOR = "Camara de Comercio del Cusco"
+PUBLICADOR = "Cámara de Comercio del Cusco"
 
 
 def como_tupla(v):
