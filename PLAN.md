@@ -584,6 +584,35 @@ va cada cosa según el caso:
 El parquet va a Documentos a propósito: es el archivo que alguien tiene que
 encontrar para apuntarle Power BI.
 
+### Smart App Control bloquea el instalador
+
+Medido el 2026-12-07 en la máquina destino: Windows 11 tiene **Smart App
+Control** activo y bloqueó parte de la instalación. No es SmartScreen —que
+advierte y deja continuar—: este **bloquea**, y solo admite ejecutables
+firmados por un editor de confianza o con reputación ya establecida.
+
+Nuestro instalador no es ninguna de las dos cosas: lo compila un runner de
+GitHub y nadie lo firma.
+
+> **La consecuencia que no habíamos previsto:** la reputación se asocia al
+> archivo, no al programa, así que **cada versión nueva vuelve a ser
+> bloqueada**. Eso deja la cadena de actualizaciones automáticas bastante
+> menos útil de lo que se diseñó: la app puede descargar el instalador y que
+> Windows no lo deje correr.
+
+| Opción | Costo | Problema |
+|---|---|---|
+| Firmar el código | US$ 200-500 al año | con certificado normal hay que acumular reputación, que con dos instalaciones quizá nunca llegue; el EV es inmediato pero más caro |
+| Apagar Smart App Control | gratis | **puerta de una sola dirección**: Windows no deja volver a encenderlo sin reinstalar el sistema |
+| Convivir | gratis | hay que destrabar a mano cada versión |
+
+Para saber qué se bloqueó: Seguridad de Windows → Protección contra virus y
+amenazas → Historial de protección; o el Visor de eventos, en Registros de
+aplicaciones y servicios → Microsoft → Windows → CodeIntegrity.
+
+Lo que ya se hizo para no empeorarlo: el empaquetado es `--onedir` y **sin
+UPX**, que son los dos factores que más disparan los falsos positivos.
+
 ### Sin probar
 
 Nada de `empaquetar/` pudo probarse: se escribió desde Linux, donde no hay
