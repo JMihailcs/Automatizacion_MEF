@@ -7,6 +7,8 @@
 # instalador con Inno Setup. La version sale de app\version.py y de ningun
 # otro lado.
 
+param([string]$Iscc = "")
+
 $ErrorActionPreference = "Stop"
 $raiz = Split-Path -Parent $PSScriptRoot
 Set-Location $raiz
@@ -44,20 +46,64 @@ $mb = [math]::Round((Get-ChildItem -Recurse "dist\MefCusco" | Measure-Object -Su
 Write-Host "  dist\MefCusco  ->  $mb MB" -ForegroundColor Green
 
 # ---- instalador ----
-$iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-if (-not $iscc) {
-  foreach ($p in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-                   "$env:ProgramFiles\Inno Setup 6\ISCC.exe")) {
-    if (Test-Path $p) { $iscc = $p; break }
+# Inno Setup NO se agrega al PATH al instalarse, y la carpeta cambia segun la
+# version. Se busca en este orden: PATH, el registro (que es donde el propio
+# instalador deja la ruta), las carpetas habituales de las versiones 5 a 7, y
+# por ultimo una busqueda acotada en Archivos de programa.
+function Buscar-ISCC {
+  $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+
+  $claves = @(
+    "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*_is1",
+    "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*_is1"
+  )
+  foreach ($k in $claves) {
+    foreach ($e in (Get-ItemProperty $k -ErrorAction SilentlyContinue)) {
+      if ($e.DisplayName -like "Inno Setup*" -and $e.InstallLocation) {
+        $p = Join-Path $e.InstallLocation "ISCC.exe"
+        if (Test-Path $p) { return $p }
+      }
+    }
   }
-} else { $iscc = $iscc.Source }
+
+  foreach ($base in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+    if (-not $base) { continue }
+    foreach ($v in @(7, 6, 5)) {
+      $p = Join-Path $base "Inno Setup $v\ISCC.exe"
+      if (Test-Path $p) { return $p }
+    }
+  }
+
+  foreach ($base in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+    if (-not $base) { continue }
+    $hit = Get-ChildItem -Path $base -Filter ISCC.exe -Recurse -Depth 2 `
+             -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($hit) { return $hit.FullName }
+  }
+  return $null
+}
+
+if ($Iscc -and (Test-Path $Iscc)) { $iscc = $Iscc } else { $iscc = Buscar-ISCC }
 if (-not $iscc) {
   Write-Host ""
-  Write-Host "No encontre Inno Setup (ISCC.exe)." -ForegroundColor Yellow
-  Write-Host "Instalalo desde https://jrsoftware.org/isdl.php y volve a correr esto."
+  Write-Host "No encontre ISCC.exe, el compilador de Inno Setup." -ForegroundColor Yellow
+  Write-Host ""
+  Write-Host "OJO: ISCC.exe no es el archivo que se descarga de la web. Es un"
+  Write-Host "programa que queda DENTRO de la carpeta de Inno Setup al instalarlo,"
+  Write-Host "normalmente en:"
+  Write-Host "  C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+  Write-Host ""
+  Write-Host "Para encontrarlo en esta maquina, correr:"
+  Write-Host '  Get-ChildItem C:\ -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select FullName'
+  Write-Host ""
+  Write-Host "Si aparece, pasar la ruta a este script:"
+  Write-Host '  .\empaquetar\construir.ps1 -Iscc "C:\ruta\a\ISCC.exe"'
+  Write-Host ""
   Write-Host "La carpeta dist\MefCusco ya quedo lista y se puede probar a mano."
   exit 1
 }
+Write-Host "Inno Setup: $iscc" -ForegroundColor Green
 
 Write-Host "Compilando el instalador..." -ForegroundColor Cyan
 & $iscc "/DMiVersion=$version" "empaquetar\instalador.iss"

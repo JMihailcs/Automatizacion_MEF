@@ -30,6 +30,17 @@ Doble clic en `empaquetar\Construir.bat`, o:
 powershell -ExecutionPolicy Bypass -File empaquetar\construir.ps1
 ```
 
+> **Si dice que no encuentra Inno Setup**, no es el archivo que descargaste de
+> la web: busca `ISCC.exe`, el compilador que queda *dentro* de la carpeta de
+> Inno Setup al instalarlo. El script lo busca en el PATH, en el registro, en
+> las carpetas de las versiones 5 a 7 y en Archivos de programa. Si aun así no
+> aparece, localizalo y pasale la ruta:
+>
+> ```powershell
+> Get-ChildItem C:\ -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select FullName
+> .\empaquetar\construir.ps1 -Iscc "C:\ruta\a\ISCC.exe"
+> ```
+
 Prepara el entorno, empaqueta con PyInstaller y compila el instalador. Deja:
 
 ```
