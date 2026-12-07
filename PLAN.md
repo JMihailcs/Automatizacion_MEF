@@ -347,7 +347,7 @@ Antes de automatizar nada: saber si el proceso manual actual está bien.
 |---|---|---|
 | **D1** | Bajar el diario 2026 completo y extraer el corte de Cusco | **hecho** 2026-11-23, 796.409 filas, 58.883 de Cusco |
 | **D2** | Verificar las tres reglas sobre el dato completo | **hecho — las 3 pasan** (`diagnostico/d2_resultado.txt`) |
-| **D3** | Contrastar contra la Consulta Amigable del MEF | pendiente |
+| **D3** | Contrastar contra la Consulta Amigable del MEF | **hecho — coincide al céntimo** 2026-12-07 |
 | **D4** | Reproducir el número del economista | **bloqueado: falta su archivo** |
 | **D5** | Diario contra mensual para un mes cerrado | pendiente |
 | **D6** | Escribir las reglas de agregación junto al parquet | **hecho** — `LEEME_diccionario.md` se regenera en cada corrida |
@@ -381,7 +381,32 @@ empieza a tener filas bajo el código 08, o aparece una ejecutora cusqueña de
 peso registrada en otro departamento, la etiqueta del entregable cambió de
 significado y §4 hay que reescribirlo.
 
-### D3 — la prueba de oro
+### D3 — la prueba de oro: PASÓ
+
+Verificado el **2026-12-07** contra «Consultar el Ingreso Presupuestal
+(Actualización Diaria)», año 2026, pliego 446. **Las doce cifras coinciden
+exactamente:**
+
+| | PIA | PIM | Recaudado |
+|---|---:|---:|---:|
+| Pliego 446 | 890.919.412 | 1.265.641.274 | 1.289.985.065 |
+| 001-789 Región Cusco-Sede Central | 580.794.257 | 715.213.624 | 704.604.452 |
+| 002-790 Plan Copesco | 29.141.303 | 78.725.125 | 80.311.371 |
+| 200-795 Transportes | 108.089.742 | 144.600.433 | 199.261.763 |
+
+> **La regla de agregación del PIM queda probada contra la fuente.** Lo que el
+> MEF llama «PIM» en su propia consulta es la **suma de todos los ajustes
+> mensuales**, no el PIM de enero ni el del último mes. Era una deducción a
+> partir de que existen meses con PIM negativo (§5); ahora es un hecho medido.
+
+De paso valida el filtro por código, el parseo de las 36 columnas, los tipos y
+la agregación completa: si alguna de esas cosas estuviera mal, no cuadrarían
+cuatro ejecutoras en tres columnas cada una.
+
+Para repetirlo en otro año o con otra ejecutora:
+`python diagnostico/d3_contraste.py --anio 2023`
+
+### Lo que decía antes de verificarlo
 
 Dos cosas que verificar, en este orden:
 
