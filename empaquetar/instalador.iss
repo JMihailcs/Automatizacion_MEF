@@ -18,6 +18,20 @@ AppName={#MiNombre}
 AppVersion={#MiVersion}
 AppVerName={#MiNombre} {#MiVersion}
 AppPublisher={#MiPublicador}
+AppPublisherURL=https://github.com/JMihailcs/Automatizacion_MEF
+AppSupportURL=https://github.com/JMihailcs/Automatizacion_MEF/issues
+AppUpdatesURL=https://github.com/JMihailcs/Automatizacion_MEF/releases
+AppCopyright={#MiPublicador}
+
+; Sin estas, el propio Setup.exe sale SIN datos de version y Windows lo
+; muestra como editor vacio en las propiedades del archivo. No reemplazan a
+; la firma digital -eso es lo unico que quita el "Editor: Desconocido" del
+; aviso de UAC- pero al menos el archivo dice de quien es.
+VersionInfoVersion={#MiVersion}
+VersionInfoCompany={#MiPublicador}
+VersionInfoProductName={#MiNombre}
+VersionInfoDescription=Instalador de {#MiNombre}
+VersionInfoCopyright={#MiPublicador}
 DefaultDirName={autopf}\MefCusco
 DefaultGroupName={#MiNombre}
 DisableProgramGroupPage=yes
