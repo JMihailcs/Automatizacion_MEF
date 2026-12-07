@@ -12,7 +12,7 @@ VERSION = "1.1.0"
 # El repositorio tiene que ser PUBLICO: si fuera privado la app necesitaria un
 # token metido adentro, y un token repartido en cada instalacion es un token
 # filtrado.
-REPO = ""
+REPO = "JMihailcs/Automatizacion_MEF"
 
 NOMBRE = "MEF Cusco"
 DESCRIPCION = "Presupuesto y ejecucion del MEF, filtrado a Cusco"
