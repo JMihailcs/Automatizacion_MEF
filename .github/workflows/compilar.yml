@@ -31,6 +31,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          # el archivo no se llama requirements.txt, hay que decirselo
+          cache-dependency-path: requisitos.txt
 
       - name: Instalar dependencias
         run: |
