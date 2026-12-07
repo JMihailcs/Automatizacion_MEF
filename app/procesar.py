@@ -51,6 +51,9 @@ def entero(s, defecto=0):
 
 def leer_cusco(ruta_csv, conjunto, avisar=print, cancelado=None):
     """Una pasada por el CSV. Devuelve las filas de Cusco y un resumen."""
+    # avisar puede llegar en None desde el flujo multi-anio, que silencia
+    # los mensajes por anio. Se normaliza aca y no se protege cada llamada.
+    avisar = avisar or (lambda *_: None)
     cols = conjunto.columnas
     idx_depto = conjunto.idx_depto
     i_ejec = conjunto.indice("EJECUTORA_NOMBRE")
@@ -205,6 +208,9 @@ def escribir(tabla, destino, avisar=print, intentos=5, espera=3):
 
 def reemplazar(tmp, destino, avisar=print, intentos=5, espera=3):
     """Pone tmp en el lugar de destino, o deja el destino anterior intacto."""
+    # avisar puede llegar en None desde el flujo multi-anio, que silencia
+    # los mensajes por anio. Se normaliza aca y no se protege cada llamada.
+    avisar = avisar or (lambda *_: None)
     os.makedirs(os.path.dirname(destino) or ".", exist_ok=True)
     for i in range(1, intentos + 1):
         try:

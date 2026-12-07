@@ -189,6 +189,9 @@ def _etag_guardado(ruta):
 def _procesar_anio(conjunto, anio, info, avisar, progreso, cancelado,
                    borrar_crudo):
     """Descarga, filtra y deja el parquet del anio. Devuelve su ruta."""
+    # avisar puede llegar en None desde el flujo multi-anio, que silencia
+    # los mensajes por anio. Se normaliza aca y no se protege cada llamada.
+    avisar = avisar or (lambda *_: None)
     import procesar
     cache = _cache_anio(conjunto, anio)
     destino_csv = os.path.join(CRUDOS, info["nombre"])
@@ -237,6 +240,9 @@ def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
     borrar_crudos: borrar cada CSV tras procesarlo. Por omision se activa
     cuando hay mas de un anio, porque si no el historico no entra en disco.
     """
+    # avisar puede llegar en None desde el flujo multi-anio, que silencia
+    # los mensajes por anio. Se normaliza aca y no se protege cada llamada.
+    avisar = avisar or (lambda *_: None)
     import procesar
     import pyarrow.parquet as pq
 

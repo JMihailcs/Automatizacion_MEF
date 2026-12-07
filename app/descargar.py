@@ -96,6 +96,9 @@ def cabecera_remota(nombre, intentos=4, avisar=None, cancelado=None):
     Reintenta: con una conexion intermitente, que la red este caida justo en
     este instante no es razon para abortar toda la corrida.
     """
+    # avisar puede llegar en None desde el flujo multi-anio, que silencia
+    # los mensajes por anio. Se normaliza aca y no se protege cada llamada.
+    avisar = avisar or (lambda *_: None)
     for intento in range(1, intentos + 1):
         try:
             return _cabecera(nombre)
@@ -148,6 +151,9 @@ def archivo_vigente(anio=None, avisar=print, patron="{anio}-Ingreso-Diario.csv")
     En enero el archivo del anio nuevo puede no existir todavia; se cae al
     anterior en vez de fallar.
     """
+    # avisar puede llegar en None desde el flujo multi-anio, que silencia
+    # los mensajes por anio. Se normaliza aca y no se protege cada llamada.
+    avisar = avisar or (lambda *_: None)
     anio = anio or datetime.date.today().year
     ultimo_error = None
     for candidato in (anio, anio - 1):
@@ -213,6 +219,9 @@ def ya_esta_al_dia(destino, info):
 
 def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
     """Baja (o completa) el archivo y verifica el tamanio final. Aborta si no cuadra."""
+    # avisar puede llegar en None desde el flujo multi-anio, que silencia
+    # los mensajes por anio. Se normaliza aca y no se protege cada llamada.
+    avisar = avisar or (lambda *_: None)
     url = BASE + info["nombre"]
     total = info["bytes"]
     os.makedirs(os.path.dirname(destino) or ".", exist_ok=True)
@@ -306,6 +315,9 @@ def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
 
 def obtener(carpeta, avisar=print, progreso=None, anio=None):
     """Deja el diario del anio vigente en carpeta/ y devuelve su info de corte."""
+    # avisar puede llegar en None desde el flujo multi-anio, que silencia
+    # los mensajes por anio. Se normaliza aca y no se protege cada llamada.
+    avisar = avisar or (lambda *_: None)
     info = archivo_vigente(anio, avisar)
     destino = os.path.join(carpeta, info["nombre"])
     avisar(f"MEF publica {info['nombre']}: {tema.miles(info['bytes'])} bytes, "
