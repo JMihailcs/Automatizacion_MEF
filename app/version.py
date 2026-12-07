@@ -5,7 +5,7 @@ La leen: la ventana (para mostrarla), el buscador de actualizaciones (para
 comparar contra GitHub), el .spec de PyInstaller y el script de Inno Setup.
 Subir de version = tocar ESTE archivo y nada mas.
 """
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 
 # Repositorio de GitHub desde donde se bajan las actualizaciones.
 # Formato "usuario/repositorio". Vacio = la app no busca actualizaciones.

@@ -180,9 +180,8 @@ class DialogoActualizaciones(QDialog):
             self.estado.setText(f"Estás al día. Versión instalada: {version.VERSION}.")
             self.estado.setStyleSheet(f"color:{tema.OK};")
         else:
-            self.estado.setText(
-                "No se pudo consultar. Puede ser que no haya conexión, o que "
-                "la red no deje salir a GitHub.")
+            motivo = actualizar.ULTIMO_FALLO or "No se pudo consultar."
+            self.estado.setText(motivo)
             self.estado.setStyleSheet(f"color:{tema.AVISO};")
 
         for i, r in enumerate(lista):

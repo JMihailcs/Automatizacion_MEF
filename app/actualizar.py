@@ -17,6 +17,11 @@ import tema
 
 API = "https://api.github.com/repos/{repo}/releases/latest"
 LISTA = "https://api.github.com/repos/{repo}/releases?per_page={n}"
+
+# Por que no se pudo consultar la ultima vez. Lo lee el dialogo: "no se pudo"
+# a secas no distingue entre quedarse sin red, que la red bloquee GitHub, o
+# que el repositorio no exista.
+ULTIMO_FALLO = ""
 AGENTE = f"MefCusco/{version.VERSION}"
 ESPERA = 15
 
@@ -26,6 +31,32 @@ def _pedir_json(url):
         "User-Agent": AGENTE, "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=ESPERA) as r:
         return json.loads(r.read().decode("utf-8"))
+
+
+def _explicar(e):
+    """Traduce la falla de consulta a algo accionable."""
+    import socket
+    import ssl as _ssl
+    motivo = getattr(e, "reason", e)
+    if isinstance(e, urllib.error.HTTPError):
+        if e.code == 404:
+            return ("GitHub responde que el repositorio no existe o es privado. "
+                    "Revisar REPO en app/version.py.")
+        if e.code in (403, 429):
+            return "GitHub esta limitando las consultas. Probar en unos minutos."
+        return f"GitHub respondio {e.code}."
+    if isinstance(motivo, _ssl.SSLCertVerificationError):
+        return ("No se pudo verificar el certificado de GitHub. Suele pasar en "
+                "redes que abren el trafico HTTPS con un proxy propio.")
+    if isinstance(motivo, socket.gaierror):
+        return "No se pudo resolver api.github.com. No hay conexion a internet."
+    if isinstance(motivo, (TimeoutError, socket.timeout)):
+        return "GitHub no respondio a tiempo."
+    if isinstance(motivo, OSError) and getattr(motivo, "errno", None) == 101:
+        return ("La red no tiene ruta hacia GitHub. Pasa en redes que solo "
+                "tienen salida IPv6: GitHub solo publica IPv4, asi que no se "
+                "alcanza aunque el resto de internet funcione.")
+    return f"No se pudo llegar a GitHub ({type(motivo).__name__})."
 
 
 def hay_nueva(repo=None, actual=None):
@@ -38,9 +69,13 @@ def hay_nueva(repo=None, actual=None):
     actual = actual or version.VERSION
     if not repo:
         return None
+    global ULTIMO_FALLO
     try:
         datos = _pedir_json(API.format(repo=repo))
-    except (urllib.error.URLError, ssl.SSLError, ValueError, OSError, TimeoutError):
+        ULTIMO_FALLO = ""
+    except (urllib.error.URLError, ssl.SSLError, ValueError, OSError,
+            TimeoutError) as e:
+        ULTIMO_FALLO = _explicar(e)
         return None
 
     etiqueta = datos.get("tag_name") or ""
@@ -71,9 +106,13 @@ def historial(repo=None, n=6):
     repo = repo if repo is not None else version.REPO
     if not repo:
         return []
+    global ULTIMO_FALLO
     try:
         datos = _pedir_json(LISTA.format(repo=repo, n=n))
-    except (urllib.error.URLError, ssl.SSLError, ValueError, OSError, TimeoutError):
+        ULTIMO_FALLO = ""
+    except (urllib.error.URLError, ssl.SSLError, ValueError, OSError,
+            TimeoutError) as e:
+        ULTIMO_FALLO = _explicar(e)
         return []
     if not isinstance(datos, list):
         return []
