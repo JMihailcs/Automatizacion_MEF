@@ -16,13 +16,15 @@ sys.path.insert(0, os.path.join(RAIZ, "app"))
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QFont, QFontDatabase, QIcon
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame,
-                               QGridLayout, QHBoxLayout, QLabel, QMessageBox,
-                               QProgressBar, QPlainTextEdit, QPushButton,
-                               QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog,
+                               QFrame, QGridLayout, QHBoxLayout, QLabel,
+                               QMessageBox, QProgressBar, QPlainTextEdit,
+                               QPushButton, QScrollArea, QSizePolicy,
+                               QVBoxLayout, QWidget)
 
 import actualizar, conjuntos, descargar, flujo, tema, version
 from cancelar import Cancelado
+from grafico import Grafico
 from stepper import Stepper
 
 
@@ -64,18 +66,160 @@ class Trabajador(QThread):
 
 
 class Buscador(QThread):
-    """Consulta si hay version nueva, en segundo plano.
+    """Consulta si hay version nueva y trae el historial, en segundo plano.
 
     Definida a nivel de modulo y no dentro del metodo: Shiboken maneja mal el
     ciclo de vida de los tipos QObject creados dentro de una funcion, y el
     cierre de la aplicacion los recorre uno por uno.
     """
-    encontrada = Signal(dict)
+    encontrada = Signal(dict)          # solo si hay una version mas nueva
+    consultado = Signal(object, list)  # siempre: (nueva o None, historial)
 
     def run(self):
-        n = actualizar.hay_nueva()
-        if n:
-            self.encontrada.emit(n)
+        nueva = actualizar.hay_nueva()
+        lista = actualizar.historial()
+        if nueva:
+            self.encontrada.emit(nueva)
+        self.consultado.emit(nueva, lista)
+
+
+class DialogoActualizaciones(QDialog):
+    """Estado de la version e historial de lo publicado."""
+
+    def __init__(self, padre, sans, mono):
+        super().__init__(padre)
+        self.sans, self.mono = sans, mono
+        self.nueva = None
+        self.setWindowTitle("Actualizaciones")
+        self.setMinimumSize(560, 460)
+        self.setStyleSheet(padre.styleSheet())
+        self.setObjectName("raiz")
+
+        c = QVBoxLayout(self)
+        c.setContentsMargins(28, 24, 28, 22)
+        c.setSpacing(0)
+
+        f = QFont(sans, 19)
+        f.setWeight(QFont.Weight.Bold)
+        f.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 95)
+        t = QLabel("ACTUALIZACIONES")
+        t.setFont(f)
+        t.setStyleSheet(f"color:{tema.TINTA};")
+        c.addWidget(t)
+        c.addSpacing(6)
+
+        self.estado = QLabel("Consultando…")
+        self.estado.setFont(QFont(sans, 10))
+        self.estado.setStyleSheet(f"color:{tema.TINTA_SUAVE};")
+        self.estado.setWordWrap(True)
+        c.addWidget(self.estado)
+        c.addSpacing(18)
+
+        self.lista = QVBoxLayout()
+        self.lista.setSpacing(0)
+        contenedor = QWidget()
+        contenedor.setLayout(self.lista)
+        contenedor.setStyleSheet(f"background:{tema.FONDO};")
+        rollo = QScrollArea()
+        rollo.setStyleSheet(f"background:{tema.FONDO};border:none;")
+        rollo.viewport().setStyleSheet(f"background:{tema.FONDO};")
+        rollo.setWidget(contenedor)
+        rollo.setWidgetResizable(True)
+        rollo.setFrameShape(QFrame.Shape.NoFrame)
+        c.addWidget(rollo, 1)
+        c.addSpacing(16)
+
+        fila = QHBoxLayout()
+        self.btn_buscar = QPushButton("BUSCAR DE NUEVO")
+        self.btn_buscar.setObjectName("plano")
+        self.btn_buscar.setCursor(Qt.CursorShape.PointingHandCursor)
+        fila.addWidget(self.btn_buscar)
+        fila.addStretch(1)
+        self.btn_instalar = QPushButton("INSTALAR")
+        self.btn_instalar.setObjectName("principal")
+        self.btn_instalar.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_instalar.hide()
+        fila.addWidget(self.btn_instalar)
+        cerrar = QPushButton("CERRAR")
+        cerrar.setObjectName("plano")
+        cerrar.setCursor(Qt.CursorShape.PointingHandCursor)
+        cerrar.clicked.connect(self.accept)
+        fila.addWidget(cerrar)
+        c.addLayout(fila)
+
+    def _mono(self, texto, color, tam=8, espaciado=1.0):
+        l = QLabel(texto)
+        f = QFont(self.mono, tam)
+        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, espaciado)
+        l.setFont(f)
+        l.setStyleSheet(f"color:{color};")
+        return l
+
+    def poner(self, nueva, lista):
+        """Pinta el resultado de la consulta."""
+        self.nueva = nueva
+        while self.lista.count():
+            it = self.lista.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+
+        if not version.REPO:
+            self.estado.setText(
+                "El canal de actualizaciones no está configurado. Hay que poner "
+                "el repositorio en app/version.py para que el programa pueda "
+                "consultarlo.")
+            self.estado.setStyleSheet(f"color:{tema.AVISO};")
+        elif nueva:
+            self.estado.setText(
+                f"Hay una versión nueva: {nueva['version']}. "
+                f"Tienes la {version.VERSION}.")
+            self.estado.setStyleSheet(f"color:{tema.AZUL};")
+            self.btn_instalar.setText(f"INSTALAR {nueva['version']}")
+            self.btn_instalar.show()
+        elif lista:
+            self.estado.setText(f"Estás al día. Versión instalada: {version.VERSION}.")
+            self.estado.setStyleSheet(f"color:{tema.OK};")
+        else:
+            self.estado.setText(
+                "No se pudo consultar. Puede ser que no haya conexión, o que "
+                "la red no deje salir a GitHub.")
+            self.estado.setStyleSheet(f"color:{tema.AVISO};")
+
+        for i, r in enumerate(lista):
+            self.lista.addWidget(self._entrada(r, i == 0))
+        self.lista.addStretch(1)
+
+    def _entrada(self, r, primera):
+        caja = QWidget()
+        v = QVBoxLayout(caja)
+        v.setContentsMargins(0, 16 if not primera else 0, 0, 16)
+        v.setSpacing(6)
+        if not primera:
+            linea = QFrame()
+            linea.setFixedHeight(1)
+            linea.setStyleSheet(f"background:{tema.LINEA};border:none;")
+            v.addWidget(linea)
+            v.addSpacing(14)
+
+        cab = QHBoxLayout()
+        etiqueta = f"v{r['version']}"
+        color = tema.AZUL if r["mas_nueva"] else tema.TINTA
+        cab.addWidget(self._mono(etiqueta, color, 10, 0.6))
+        if r["actual"]:
+            cab.addWidget(self._mono("· INSTALADA", tema.OK))
+        if r["previa"]:
+            cab.addWidget(self._mono("· PREVIA", tema.AVISO))
+        cab.addStretch(1)
+        cab.addWidget(self._mono(r["fecha"], tema.TINTA_TENUE))
+        v.addLayout(cab)
+
+        if r["notas"]:
+            n = QLabel(r["notas"])
+            n.setFont(QFont(self.sans, 9))
+            n.setStyleSheet(f"color:{tema.TINTA_MED};")
+            n.setWordWrap(True)
+            v.addWidget(n)
+        return caja
 
 
 class Descargador(QThread):
@@ -119,7 +263,7 @@ class Metrica(QWidget):
         self.et.setFont(f_et)
         self.et.setStyleSheet(f"color:{tema.TINTA_TENUE};")
 
-        f_val = QFont(sans, 19)
+        f_val = QFont(sans, 15)
         f_val.setWeight(QFont.Weight.DemiBold)
         f_val.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 96)
         self.val = QLabel("—")
@@ -151,8 +295,10 @@ class Ventana(QWidget):
         self.mono = tema.primera(familias, tema.MONO)
 
         self.setWindowTitle(f"{version.NOMBRE} · {version.VERSION}")
-        self.setMinimumSize(940, 760)
-        self.resize(1040, 880)
+        # el alto minimo lo manda el contenido: con menos, Qt comprime la
+        # tarjeta y el grafico termina pisando las cifras de control
+        self.setMinimumSize(940, 940)
+        self.resize(1060, 980)
         ico = os.path.join(RAIZ, "empaquetar", "icono.ico")
         if os.path.exists(ico):
             self.setWindowIcon(QIcon(ico))
@@ -251,6 +397,8 @@ class Ventana(QWidget):
                           padding:12px; color:{tema.TINTA_MED};
                           font-family:"{self.mono}"; font-size:8pt;
                           selection-background-color:{tema.AZUL_SUAVE}; }}
+        QScrollArea {{ background:transparent; border:none; }}
+        QScrollArea > QWidget > QWidget {{ background:transparent; }}
         QScrollBar:vertical {{ background:transparent; width:9px; margin:4px; }}
         QScrollBar::handle:vertical {{ background:{tema.LINEA_FUERTE};
                                        border-radius:4px; min-height:30px; }}
@@ -325,6 +473,9 @@ class Ventana(QWidget):
         self.periodo.addItem(f"Desde {hoy - 4}", hoy - 4)
         self.periodo.addItem(f"Todo · {conjuntos.ANIO_INICIAL}–{hoy}",
                              conjuntos.ANIO_INICIAL)
+        # "Todo" por defecto: el tablero quiere la serie larga, y a partir de
+        # la primera corrida los anios cerrados salen del cache sin descargar.
+        self.periodo.setCurrentIndex(self.periodo.count() - 1)
         self.periodo.blockSignals(False)
 
     def _cambiar_periodo(self):
@@ -364,6 +515,7 @@ class Ventana(QWidget):
         self.m_pri.poner_etiqueta(c.etiqueta_principal)
         for m in (self.m_pia, self.m_pim, self.m_pri, self.m_filas):
             m.poner("—")
+        self.grafico.limpiar()
         self.pie_res.setText("ESPERANDO LA PRIMERA ACTUALIZACIÓN")
         self.pie_res.setStyleSheet(f"color:{tema.TINTA_TENUE};")
         self.stepper.reiniciar()
@@ -420,20 +572,37 @@ class Ventana(QWidget):
     def _resultados(self):
         caja = QFrame()
         caja.setObjectName("tarjeta")
-        g = QGridLayout(caja)
-        g.setContentsMargins(26, 22, 26, 22)
-        g.setHorizontalSpacing(34)
-        g.setVerticalSpacing(16)
+        c = QVBoxLayout(caja)
+        c.setContentsMargins(22, 16, 22, 18)
+        c.setSpacing(0)
 
+        # El grafico es la verificacion rapida de que la serie tiene sentido;
+        # las cifras de abajo son los numeros de control que el tablero tiene
+        # que reproducir. Las dos cosas, no una.
+        self.grafico = Grafico(self.mono, self.sans)
+        c.addWidget(self.grafico)
+        c.addSpacing(10)
+
+        linea = QFrame()
+        linea.setFixedHeight(1)
+        linea.setStyleSheet(f"background:{tema.LINEA};border:none;")
+        c.addWidget(linea)
+        c.addSpacing(12)
+
+        cifras = QHBoxLayout()
+        cifras.setSpacing(30)
         self.m_pia = Metrica("PIA", self.mono, self.sans)
         self.m_pim = Metrica("PIM vigente", self.mono, self.sans, destacado=True)
         self.m_pri = Metrica(self.conjunto.etiqueta_principal, self.mono, self.sans)
         self.m_filas = Metrica("Filas de Cusco", self.mono, self.sans)
-        for i, m in enumerate((self.m_pia, self.m_pim, self.m_pri, self.m_filas)):
-            g.addWidget(m, 0, i)
+        for m in (self.m_pia, self.m_pim, self.m_pri, self.m_filas):
+            cifras.addWidget(m)
+        cifras.addStretch(1)
+        c.addLayout(cifras)
+        c.addSpacing(12)
 
         self.pie_res = self._mono("ESPERANDO LA PRIMERA ACTUALIZACIÓN", tam=8)
-        g.addWidget(self.pie_res, 1, 0, 1, 4)
+        c.addWidget(self.pie_res)
         return caja
 
     def _acciones(self):
@@ -491,6 +660,12 @@ class Ventana(QWidget):
         self.btn_log.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_log.clicked.connect(self._alternar_log)
         fila.addWidget(self.btn_log)
+        self.btn_actualizaciones = QPushButton(f"ACTUALIZACIONES · v{version.VERSION}")
+        self.btn_actualizaciones.setObjectName("plano")
+        self.btn_actualizaciones.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_actualizaciones.clicked.connect(self.ver_actualizaciones)
+        fila.addSpacing(8)
+        fila.addWidget(self.btn_actualizaciones)
         fila.addStretch(1)
         self.lbl_estado = self._mono("LISTO", color=tema.TINTA_SUAVE)
         fila.addWidget(self.lbl_estado)
@@ -628,6 +803,12 @@ class Ventana(QWidget):
         self.m_pim.poner(tema.miles(r["pim_vigente"]))
         self.m_pri.poner(tema.miles(r["principal"]))
         self.m_filas.poner(tema.miles(r["filas"]))
+        # serie anual del monto principal, agregando los meses de cada año
+        por_anio = {}
+        for (anio, _mes), v in r.get("por_mes", {}).items():
+            por_anio[anio] = por_anio.get(anio, 0.0) + v[3]
+        self.grafico.poner(sorted(por_anio.items()),
+                           f"{r['etiqueta_principal'].upper()} POR AÑO")
         pie = f"CORTE DEL MEF: {r['corte']}   ·   {r['parquet']}"
         color = tema.TINTA_SUAVE
         if r.get("avisos"):
@@ -678,10 +859,29 @@ class Ventana(QWidget):
         QMessageBox.critical(self, "No se pudo actualizar", msg)
 
     # ------------------------------------------------------- actualizacion
-    def _buscar_actualizacion(self):
+    def _buscar_actualizacion(self, dialogo=None):
         self._buscador = Buscador(self)
         self._buscador.encontrada.connect(self._mostrar_banda)
+        if dialogo is not None:
+            self._buscador.consultado.connect(dialogo.poner)
         self._buscador.start()
+
+    def ver_actualizaciones(self):
+        """Abre el diálogo y vuelve a consultar, para no mostrar algo viejo."""
+        d = DialogoActualizaciones(self, self.sans, self.mono)
+        d.btn_buscar.clicked.connect(
+            lambda: (d.estado.setText("Consultando…"),
+                     d.estado.setStyleSheet(f"color:{tema.TINTA_SUAVE};"),
+                     self._buscar_actualizacion(d)))
+        d.btn_instalar.clicked.connect(
+            lambda: (self._instalar_desde(d)))
+        self._buscar_actualizacion(d)
+        d.exec()
+
+    def _instalar_desde(self, dialogo):
+        self.nueva = dialogo.nueva or self.nueva
+        dialogo.accept()
+        self._actualizar_ahora()
 
     def _mostrar_banda(self, nueva):
         self.nueva = nueva

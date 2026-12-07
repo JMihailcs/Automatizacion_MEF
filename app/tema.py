@@ -30,6 +30,15 @@ AZUL_HOV    = "#21218A"
 AZUL_PRE    = "#1A1A6E"
 AZUL_SUAVE  = "#ECECFA"
 
+# --- grafico -----------------------------------------------------------
+# AZUL (#2A2AA8) es demasiado oscuro para rellenar areas grandes: queda fuera
+# de la banda de luminosidad que valida scripts/validate_palette.js. Para las
+# barras se usa un paso mas claro del mismo tono, y el oscuro queda para la
+# barra bajo el cursor.
+GRAFICO        = "#4747C9"
+GRAFICO_FUERTE = AZUL
+GRAFICO_EJE    = "#D8D8E6"
+
 # --- estados -----------------------------------------------------------
 OK          = "#0E8A5F"
 OK_SUAVE    = "#E6F4EE"

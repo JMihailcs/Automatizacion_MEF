@@ -103,6 +103,24 @@ except RuntimeError as e:
     revisar("rechaza un instalador de tamanio distinto al declarado",
             "incompleto" in str(e))
 
+print("\nHistorial de versiones")
+ESTADO["json"] = [
+    {"tag_name": "v1.3.0", "published_at": "2026-12-01T10:00:00Z", "body": "Histórico"},
+    {"tag_name": "v1.0.0", "published_at": "2026-11-01T10:00:00Z", "body": "Primera"},
+    {"tag_name": "v0.9.0", "published_at": "2026-10-01T10:00:00Z", "body": "Previa",
+     "prerelease": True},
+    {"tag_name": "v9.9.9", "draft": True, "body": "no publicada"},
+]
+actualizar.LISTA = BASE + "/repos/{repo}/releases?per_page={n}"
+h = actualizar.historial("x/y")
+revisar("devuelve las versiones publicadas", len(h) == 3, f"({len(h)})")
+revisar("descarta los borradores", all(x["version"] != "9.9.9" for x in h))
+revisar("ordena de la mas nueva a la mas vieja",
+        [x["version"] for x in h] == ["1.3.0", "1.0.0", "0.9.0"])
+revisar("marca cual es la instalada", [x["version"] for x in h if x["actual"]] == ["1.0.0"])
+revisar("marca cual es mas nueva", [x["version"] for x in h if x["mas_nueva"]] == ["1.3.0"])
+revisar("REPO vacio: historial vacio", actualizar.historial("") == [])
+
 srv.shutdown()
 print()
 if fallos:

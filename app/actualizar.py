@@ -15,6 +15,7 @@ import json, os, ssl, subprocess, sys, tempfile, urllib.error, urllib.request
 import version
 
 API = "https://api.github.com/repos/{repo}/releases/latest"
+LISTA = "https://api.github.com/repos/{repo}/releases?per_page={n}"
 AGENTE = f"MefCusco/{version.VERSION}"
 ESPERA = 15
 
@@ -58,6 +59,41 @@ def hay_nueva(repo=None, actual=None):
             "nombre": instalador.get("name"),
             "bytes": instalador.get("size") or 0,
             "notas": (datos.get("body") or "").strip()}
+
+
+def historial(repo=None, n=6):
+    """Las ultimas versiones publicadas, con sus notas.
+
+    Para que se pueda ver que cambio sin salir del programa. Como hay_nueva,
+    nunca levanta excepcion: si no se puede consultar, devuelve lista vacia.
+    """
+    repo = repo if repo is not None else version.REPO
+    if not repo:
+        return []
+    try:
+        datos = _pedir_json(LISTA.format(repo=repo, n=n))
+    except (urllib.error.URLError, ssl.SSLError, ValueError, OSError, TimeoutError):
+        return []
+    if not isinstance(datos, list):
+        return []
+    sueltas = []
+    for d in datos:
+        if d.get("draft"):
+            continue
+        etiqueta = (d.get("tag_name") or "").lstrip("vV")
+        if not etiqueta:
+            continue
+        sueltas.append({
+            "version": etiqueta,
+            "fecha": (d.get("published_at") or "")[:10],
+            "notas": (d.get("body") or "").strip(),
+            "borrador": False,
+            "previa": bool(d.get("prerelease")),
+            "actual": version.como_tupla(etiqueta) == version.como_tupla(version.VERSION),
+            "mas_nueva": version.como_tupla(etiqueta) > version.como_tupla(version.VERSION),
+        })
+    sueltas.sort(key=lambda x: version.como_tupla(x["version"]), reverse=True)
+    return sueltas
 
 
 def descargar(nueva, progreso=None):
