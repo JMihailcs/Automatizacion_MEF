@@ -356,7 +356,7 @@ Antes de automatizar nada: saber si el proceso manual actual está bien.
 ### D2 — correr
 
 ```bash
-cd /home/mikhail/Camara/Automatizaciones/Automatizacion_MEF
+cd <carpeta del proyecto>
 python3 diagnostico/d2_verificar.py datos/crudos/2026-Ingreso-Diario.csv
 ```
 
@@ -743,8 +743,7 @@ completa.
 
 ### La red del CEE no alcanza al MEF: no hay salida IPv4
 
-Medido el 2026-12-03 en el CEE, en las dos bandas (`Centro de Estudios 2.4G` y
-la de 5 GHz, que comparten router):
+Medido el 2026-12-03 en el CEE, en las dos bandas (las dos bandas, que comparten router):
 
 ```
 IPv6 a Cloudflare : OK
