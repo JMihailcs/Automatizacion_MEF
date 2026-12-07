@@ -32,6 +32,7 @@ SITIOS = [
         ("Power BI",                         "app.powerbi.com"),
         ("OneDrive",                         "onedrive.live.com"),
         ("GitHub",                           "github.com"),
+        ("Overleaf (redaccion de informes)", "www.overleaf.com"),
         ("Microsoft 365 (portal)",           "m365.cloud.microsoft"),
         ("Inicio de sesion Microsoft",       "login.microsoftonline.com"),
         ("Python (PyPI)",                    "pypi.org"),
