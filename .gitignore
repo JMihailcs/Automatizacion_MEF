@@ -12,3 +12,6 @@ config.json
 build/
 dist/
 empaquetar/Salida/
+
+# el .pbix del economista: pesa cientos de MB y trae datos adentro
+*.pbix
