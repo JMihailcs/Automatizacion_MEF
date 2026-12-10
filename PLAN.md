@@ -493,7 +493,6 @@ Automatizacion_MEF/
 │   ├── conjuntos.py             ingreso y gasto: en que se diferencian
 │   ├── stepper.py               el grafo de pasos, dibujado con QPainter
 │   ├── tema.py                  paleta y tipografias: todo el aspecto sale de aca
-│   ├── interfaz_tk.py           la ventana vieja en Tkinter, de respaldo
 │   ├── flujo.py                 orquesta todo; corre tambien sin ventana
 │   ├── descargar.py             descarga reanudable y verificada (bajar.sh en Python)
 │   ├── procesar.py              filtra Cusco, deriva columnas, escribe el parquet

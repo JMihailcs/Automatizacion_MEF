@@ -364,18 +364,24 @@ def _resumir_varios(caches, conjunto):
     for _, cache, _ in caches:
         t = pq.read_table(cache)
         filas += t.num_rows
+        import pyarrow.compute as pc
         for m in conjunto.montos:
-            totales[m] += sum(t.column(m).to_pylist())
-        ano = t.column(conjunto.col_ano).to_pylist()
-        mes = t.column(conjunto.col_mes).to_pylist()
-        pia = t.column("MONTO_PIA").to_pylist()
-        pim = t.column("MONTO_PIM").to_pylist()
-        pri = t.column(conjunto.principal).to_pylist()
-        # clave (anio, mes): ver la nota en registro.py
-        for y_, x, a_, i_, r_ in zip(ano, mes, pia, pim, pri):
-            v = por_mes[(y_, x)]
-            v[0] += 1; v[1] += a_; v[2] += i_; v[3] += r_
-        mes_max = max(mes_max, max(mes) if mes else 0)
+            totales[m] += pc.sum(t.column(m)).as_py() or 0.0
+        # Agrupado por pyarrow y no en Python: con 18 anios de gasto,
+        # convertir cada columna a listas se come la memoria.
+        import pyarrow.compute as pc
+        g = t.group_by([conjunto.col_ano, conjunto.col_mes]).aggregate([
+            (conjunto.col_ano, "count"), ("MONTO_PIA", "sum"),
+            ("MONTO_PIM", "sum"), (conjunto.principal, "sum")])
+        col = {n: g[n].to_pylist() for n in g.column_names}
+        claves = list(zip(col[conjunto.col_ano], col[conjunto.col_mes]))
+        for k, n_, a_, i_, r_ in zip(
+                claves, col[f"{conjunto.col_ano}_count"], col["MONTO_PIA_sum"],
+                col["MONTO_PIM_sum"], col[f"{conjunto.principal}_sum"]):
+            v = por_mes[k]
+            v[0] += n_; v[1] += a_ or 0.0; v[2] += i_ or 0.0; v[3] += r_ or 0.0
+        if claves:
+            mes_max = max(mes_max, max(m for _, m in claves))
         del t
     return {"conjunto": conjunto.clave, "filas": filas, "mes_max": mes_max,
             "pia": totales.get("MONTO_PIA", 0.0),

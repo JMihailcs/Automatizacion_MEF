@@ -217,6 +217,21 @@ def ya_esta_al_dia(destino, info):
     return _se_puede_reanudar(destino, info)
 
 
+def hay_espacio(destino, bytes_necesarios, margen=1.15):
+    """Espacio libre suficiente, con margen. Devuelve (ok, libres, hacen_falta).
+
+    Hace falta antes de empezar: un ano de gasto son ~10 GB y quedarse sin
+    disco a mitad deja un archivo truncado y un error poco claro.
+    """
+    import shutil
+    carpeta = os.path.dirname(destino) or "."
+    os.makedirs(carpeta, exist_ok=True)
+    ya = os.path.getsize(destino) if os.path.exists(destino) else 0
+    falta = max(0, int((bytes_necesarios - ya) * margen))
+    libres = shutil.disk_usage(carpeta).free
+    return libres >= falta, libres, falta
+
+
 def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
     """Baja (o completa) el archivo y verifica el tamanio final. Aborta si no cuadra."""
     # avisar puede llegar en None desde el flujo multi-anio, que silencia
@@ -225,6 +240,14 @@ def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
     url = BASE + info["nombre"]
     total = info["bytes"]
     os.makedirs(os.path.dirname(destino) or ".", exist_ok=True)
+
+    ok, libres, falta = hay_espacio(destino, total)
+    if not ok:
+        raise RuntimeError(
+            f"no hay espacio en disco para {info['nombre']}.\n"
+            f"  hacen falta {tema.miles(falta/1e9, 1)} GB y hay "
+            f"{tema.miles(libres/1e9, 1)} GB libres.\n"
+            f"Liberar espacio y volver a intentar: lo ya descargado se conserva.")
 
     if os.path.exists(destino) and not _se_puede_reanudar(destino, info):
         avisar("el archivo local es de un corte anterior del MEF: no se puede "
