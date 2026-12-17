@@ -1088,6 +1088,17 @@ de lo que se estaba graficando.
 > meses, **la forma de la nube cambia**: cualquier conclusión que se haya
 > sacado de ese gráfico hay que volver a sacarla.
 
-El archivo corregido quedó al lado del original, como
-`Scatter_MesAnio_corregido.parquet`. El original no se tocó, para poder
-comparar antes de reemplazarlo en el tablero.
+El 17-12-2026 se reemplazó: `Scatter_MesAnio.parquet` es ahora el corregido.
+El anterior quedó como `Scatter_MesAnio_ANTERIOR_todos_los_rubros.parquet`,
+con el nombre diciendo qué tiene adentro, por si hace falta reproducir alguna
+cifra vieja.
+
+El parquet nuevo lleva en sus metadatos la regla con la que se armó, así que ya
+no depende de que alguien recuerde:
+
+```
+que_es     empleo formal contra devengado de canon gasifero, por mes
+empleo     DISTINCTCOUNT(UUID_TRABAJADOR)
+devengado  SUM(MONTO_DEVENGADO) con RUBRO=18 y TIPO_RECURSO en ('7','8','M','N')
+corrige    la version anterior sumaba TODOS los rubros, no solo canon gasifero
+```
