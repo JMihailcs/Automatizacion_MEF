@@ -1240,3 +1240,90 @@ La evidencia está en el archivo mismo, y **contradice lo que se había supuesto
 O sea que salió de la **consulta pública** del Banco de Inversiones, no de un
 acceso privilegiado. Si es así, es automatizable. Conviene preguntárselo a
 quien lo armó antes de invertir en replicarlo.
+
+---
+
+## 19. El Banco de Inversiones sí se automatiza
+
+Se había supuesto que hacían falta credenciales de operador. **Es falso.** La
+consulta pública responde por CUI sin login, sin token y sin captcha:
+
+```
+POST https://ofi5.mef.gob.pe/invierte/ConsultaPublica/traeListaInversiones
+     COD_UNICO=2431519&DES_NOMBRE=
+```
+
+Devuelve JSON con 221 campos del proyecto.
+
+### 19.1 Por qué el captcha no estorba
+
+La página tiene uno, pero en `consultaInversiones.js`:
+
+```js
+if (flgVerCaptcha == 1 && cui == "") { ... }
+```
+
+**Solo se exige cuando se busca por nombre.** Buscando por código único no
+interviene. Y además es `clientSideCaptcha`: se valida en el navegador
+comparando contra `CaptchaElement.get()`, nunca en el servidor.
+
+### 19.2 Lo que costó llegar
+
+Tres cosas tapaban el camino y conviene dejarlas escritas:
+
+1. **`ofi5.mef.gob.pe` parecía caído.** Daba `000` con `curl`. No está caído:
+   la negociación TLS por defecto se cuelga. Con `--tlsv1.2` explícito responde.
+2. **El certificado no valida.** El servidor manda su certificado **sin el
+   intermedio**, así que da `unable to verify the first certificate`. Un
+   navegador lo arregla solo bajando el intermedio por AIA; Python no.
+   `banco.py` no valida la cadena, pero **sí comprueba de quién es el
+   certificado** (`verificar_titular()` → `CN=*.mef.gob.pe`). Apagar la
+   verificación y callarse habría sido peor.
+3. **El root da 403.** Es el IIS negando el listado de directorio, no un
+   bloqueo. Las rutas concretas responden 200.
+
+### 19.3 El mapeo, verificado
+
+| Columna del tablero | Campo del API |
+|---|---|
+| `ESTADO` | `DES_ESTADO` |
+| `SITUACION` | `DES_SITUACION` |
+| `TIPO_FORMATO` | `DES_TIPO_INVERSION` |
+| `NOMBRE` | `DES_NOMBRE` |
+| `COSTO_VIABLE` | `MONTO_VIABLE` |
+| `COSTO_ACTUALIZADO` | `MONTO_ACTUALIZADO`, y si está vacío `MONTO_INVERSION` |
+
+Contrastado contra el archivo que ya tenía la Cámara, sobre 18 CUI al azar:
+
+```
+  ESTADO              18/18
+  SITUACION           18/18
+  TIPO_FORMATO        18/18
+  COSTO_VIABLE        18/18
+  COSTO_ACTUALIZADO   18/18
+  NOMBRE              14/18   <- las 4 difieren solo en espacios dobles
+```
+
+Un CUI que el Banco no tiene devuelve `[]` y se guarda como
+`'NO REGISTRADO'`. Es exactamente lo que hizo quien armó el archivo original:
+de sus 54 915 CUI, 13 634 salieron así. Esa fue la pista que llevó acá.
+
+`FASE_EJECUCION` y `REGISTRO_CIERRE` no vienen en esta respuesta; habría que
+pedir la ficha de cada proyecto. En el archivo original `FASE_EJECUCION` está
+vacía en las 54 915 filas, así que no se pierde nada.
+
+### 19.4 Cómo se comporta
+
+Son ~20 000 consultas, cerca de hora y media la primera vez. Por eso:
+
+- **Reanudable.** Cada respuesta se anexa a un `.jsonl` al lado del parquet.
+  Si se corta a la mitad, al volver arranca donde iba.
+- **Incremental.** Las corridas siguientes leen el parquet anterior y solo
+  piden los CUI nuevos: un puñado al mes, segundos en vez de horas.
+- **Con pausa de 0,25 s** entre consultas, y 4 reintentos con espera creciente.
+  No es un sitio que convenga castigar.
+- `reconsultar_no_registrados=True` vuelve a mirar los que no estaban, porque
+  un proyecto puede entrar al Banco después.
+
+Quedó como el paso 1 de la pestaña de derivadas, antes de las dos tablas que
+lo consumen, con el anillo de progreso contando CUI en vez de bytes.

@@ -76,6 +76,32 @@ def main():
         md = pq.ParquetFile(d).schema_arrow.metadata or {}
         ok(b"RUBRO=18" in md.get(b"devengado", b""),
            "el parquet lleva escrita la regla con la que se armo")
+
+        # --- Banco de Inversiones: el mapeo y el caso "no esta" -------------
+        import banco
+        f = banco._fila("2431519", {
+            "DES_ESTADO": "ACTIVO", "DES_NOMBRE": "ALGO",
+            "DES_TIPO_INVERSION": "IOARR", "DES_SITUACION": "APROBADO",
+            "MONTO_VIABLE": 291416.01, "MONTO_INVERSION": 377358.03})
+        ok(f["ESTADO"] == "ACTIVO" and f["SITUACION"] == "APROBADO"
+           and f["TIPO_FORMATO"] == "IOARR",
+           "mapea DES_ESTADO/DES_SITUACION/DES_TIPO_INVERSION")
+        ok(f["COSTO_VIABLE"] == 291416.01,
+           "COSTO_VIABLE sale de MONTO_VIABLE")
+        ok(f["COSTO_ACTUALIZADO"] == 377358.03,
+           "sin MONTO_ACTUALIZADO cae a MONTO_INVERSION")
+        f2 = banco._fila("2431519", {"MONTO_ACTUALIZADO": 9.0,
+                                     "MONTO_INVERSION": 1.0})
+        ok(f2["COSTO_ACTUALIZADO"] == 9.0,
+           "con MONTO_ACTUALIZADO, ese manda")
+        vacio = banco._fila("2001621", None)
+        ok(vacio["ESTADO"] == "NO REGISTRADO" and vacio["SITUACION"] is None,
+           "un CUI que el Banco no tiene queda como NO REGISTRADO")
+        ok(set(banco.COLUMNAS) == {"CUI", "ESTADO", "NOMBRE", "TIPO_FORMATO",
+                                   "SITUACION", "COSTO_VIABLE",
+                                   "COSTO_ACTUALIZADO", "FASE_EJECUCION",
+                                   "REGISTRO_CIERRE"},
+           "las columnas son las que el tablero espera")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

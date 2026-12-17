@@ -31,6 +31,7 @@ from stepper import Stepper
 # escribe, en orden. Ver derivadas.TABLAS.
 CLAVE_DERIVADAS = "derivadas"
 PASOS_DERIVADAS = [
+    ("BANCO INV.",   "consulta pública, por CUI"),
     ("Dim_anio",     "los años con dato"),
     ("Dim_provincia", "las 13 provincias"),
     ("Dim_distrito",  "los 116 distritos"),
@@ -80,6 +81,7 @@ class TrabajadorDerivadas(QThread):
     """Regenera las tablas derivadas. No descarga: lee los parquet ya hechos."""
     log = Signal(str)
     paso = Signal(int, str, str)
+    progreso = Signal(object, object)
     listo = Signal(dict)
     fallo = Signal(str)
     cancelado = Signal()
@@ -95,6 +97,7 @@ class TrabajadorDerivadas(QThread):
             r = derivadas.correr(self.ingreso, self.gasto, self.carpeta,
                                  banco=self.banco, avisar=self.log.emit,
                                  paso=lambda n, e, d: self.paso.emit(n, e, d),
+                                 progreso=lambda h, t: self.progreso.emit(h, t),
                                  cancelado=self.isInterruptionRequested)
             self.listo.emit(r)
         except Cancelado:
@@ -909,6 +912,7 @@ class Ventana(QWidget):
             self.trabajador = TrabajadorDerivadas(
                 ing, gas, os.path.dirname(os.path.abspath(gas)),
                 self.cfg.get("banco_inversiones"), self)
+            self.trabajador.progreso.connect(self._avance_banco)
         else:
             self.trabajador = Trabajador(self.cfg["parquet"][self.conjunto.clave],
                                          self.conjunto, self._anios_elegidos(), self)
@@ -942,6 +946,15 @@ class Ventana(QWidget):
         ctx = getattr(self, "_ctx_anio", "")
         self.stepper.detalles[1] = f"{ctx} · {bytes_}" if ctx else bytes_
         self.stepper.avanzar(2, frac)
+
+    def _avance_banco(self, hecho, total):
+        """El anillo del nodo 1, en CUI consultados y no en bytes."""
+        hecho, total = int(hecho), int(total)
+        frac = hecho / max(total, 1)
+        self.barra.show()
+        self.barra.setValue(int(100 * frac))
+        self.stepper.detalles[0] = f"{tema.miles(hecho)} de {tema.miles(total)} CUI"
+        self.stepper.avanzar(1, frac)
 
     def _soltar(self):
         self.boton.setEnabled(True)

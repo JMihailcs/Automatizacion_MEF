@@ -321,6 +321,7 @@ def cui_coincidentes(gasto, banco, destino, avisar=print):
 # Solo tablas que ALIMENTAN un visual del tablero. Las huerfanas no se generan.
 # El numero es cuantas referencias tiene en los 105 visuales.
 TABLAS = [
+    ("banco_inversiones",         0, "Banco de Inversiones (consulta publica)"),
     ("Dim_anio",                 26, "MEF"),
     ("Dim_provincia",            19, "MEF"),
     ("Dim_distrito",             16, "MEF"),
@@ -330,7 +331,7 @@ TABLAS = [
 
 
 def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
-           cancelado=None):
+           cancelado=None, progreso=None, consultar_banco=True):
     """Regenera las tablas derivadas. No descarga nada.
 
     Lee los dos parquet que ya produjo la app y escribe al lado del de gasto,
@@ -348,8 +349,30 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
     def ruta(nombre):
         return os.path.join(carpeta, nombre + ".parquet")
 
+    # El Banco de Inversiones va PRIMERO porque las dos ultimas tablas lo
+    # consumen. La primera vez son ~20.000 consultas, cerca de hora y media;
+    # despues solo los CUI nuevos del mes.
+    if consultar_banco and not banco:
+        banco = ruta("banco_inversiones")
+
+    def traer_banco():
+        import banco as bi
+        import pyarrow.parquet as pq, pyarrow.compute as pc
+        if not consultar_banco:
+            avisar("     se omite la consulta; se usa el archivo que haya.")
+            return None
+        t = pq.read_table(gasto, columns=["PRODUCTO_PROYECTO"])
+        cuis = sorted(v for v in pc.unique(
+            t["PRODUCTO_PROYECTO"].combine_chunks()).to_pylist()
+            if v and str(v).startswith(conjuntos.PREFIJO_PROYECTO))
+        avisar(f"     {len(cuis):,} CUI de proyecto en el gasto")
+        bi.traer(cuis, banco, avisar=avisar, progreso=progreso,
+                 cancelado=cancelado)
+        return pq.read_table(banco)
+
     hechas, omitidas = [], []
     trabajos = [
+        ("banco_inversiones", traer_banco),
         ("Dim_anio",         lambda: dim_anio(ingreso, gasto, ruta("Dim_anio"),
                                               avisar=avisar)),
         ("Dim_provincia",    lambda: dim_provincia(ingreso, gasto,

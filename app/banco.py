@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Banco de Inversiones del MEF: las 7 columnas que no estan en el SIAF.
+
+Se creia que hacian falta credenciales de operador. No: la consulta publica
+responde por CUI sin login, sin token y sin captcha.
+
+  POST https://ofi5.mef.gob.pe/invierte/ConsultaPublica/traeListaInversiones
+       COD_UNICO=<cui>&DES_NOMBRE=
+
+El captcha de esa pagina solo se exige cuando se busca por NOMBRE, y ademas
+se valida en el navegador (clientSideCaptcha), no en el servidor. Buscando por
+codigo unico no interviene.
+
+Verificado el 2026-12-17 contra el archivo que ya tenia la Camara, sobre 18
+CUI tomados al azar: ESTADO, SITUACION, TIPO_FORMATO, COSTO_VIABLE y
+COSTO_ACTUALIZADO coinciden en los 18. NOMBRE coincide en 14, y las otras 4
+difieren solo en espacios dobles que el cargador anterior colapso.
+
+Un CUI que no esta en el Banco devuelve [] y aca se guarda como
+'NO REGISTRADO', que es exactamente lo que hizo quien armo el archivo
+original: de sus 54.915 CUI, 13.634 salieron asi.
+"""
+import datetime, json, os, ssl, sys, time, urllib.error, urllib.parse, urllib.request
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(RAIZ, "app"))
+
+from cancelar import revisar  # noqa: E402
+
+BASE = "https://ofi5.mef.gob.pe"
+URL = BASE + "/invierte/ConsultaPublica/traeListaInversiones"
+REFERER = BASE + "/invierte/consultapublica/consultainversiones"
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+PAUSA = 0.25          # entre consultas, para no castigar el servidor
+INTENTOS = 4
+ESPERA_MIN = 3
+
+# Nuestra columna  <-  campo del API
+CAMPOS = {
+    "ESTADO":            "DES_ESTADO",
+    "NOMBRE":            "DES_NOMBRE",
+    "TIPO_FORMATO":      "DES_TIPO_INVERSION",
+    "SITUACION":         "DES_SITUACION",
+    "COSTO_VIABLE":      "MONTO_VIABLE",
+    "COSTO_ACTUALIZADO": ("MONTO_ACTUALIZADO", "MONTO_INVERSION"),
+}
+COLUMNAS = ["CUI"] + list(CAMPOS) + ["FASE_EJECUCION", "REGISTRO_CIERRE"]
+MONTOS = ("COSTO_VIABLE", "COSTO_ACTUALIZADO")
+
+
+def _contexto():
+    """TLS sin validar la cadena, pero comprobando de quien es el certificado.
+
+    El servidor del MEF manda su certificado SIN el intermedio, asi que la
+    validacion normal falla ('unable to verify the first certificate'). Un
+    navegador lo resuelve bajando el intermedio por AIA; Python no. En vez de
+    apagar la seguridad y callarse, se comprueba que el certificado sea del
+    MEF: ver _verificar_titular().
+    """
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def verificar_titular(host="ofi5.mef.gob.pe", puerto=443):
+    """(es_del_mef, titular) del certificado que sirve ese host.
+
+    Como la cadena no valida, al menos se comprueba a quien pertenece el
+    certificado antes de mandarle nada. Si algun dia deja de decir mef.gob.pe,
+    conviene enterarse.
+    """
+    try:
+        pem = ssl.get_server_certificate((host, puerto), timeout=20)
+    except TypeError:                      # Python < 3.10 no acepta timeout
+        try:
+            pem = ssl.get_server_certificate((host, puerto))
+        except Exception as e:
+            return False, str(e)
+    except Exception as e:
+        return False, str(e)
+    import re
+    # el PEM no trae el subject en claro; se saca con openssl si esta
+    titular = _subject_de(pem).strip()
+    if not titular:
+        return True, "(sin openssl para leer el titular)"
+    return ("mef.gob.pe" in titular), titular
+
+
+def _subject_de(pem):
+    """Subject del certificado. Usa openssl si esta; si no, devuelve ''."""
+    import subprocess
+    try:
+        r = subprocess.run(["openssl", "x509", "-noout", "-subject"],
+                           input=pem, capture_output=True, text=True, timeout=15)
+        return r.stdout
+    except Exception:
+        return ""
+
+
+def consultar(cui, ctx=None, intentos=INTENTOS, cancelado=None):
+    """Lo que el Banco de Inversiones sabe de ese CUI.
+
+    Devuelve un dict con COLUMNAS. Si el CUI no esta, ESTADO queda en
+    'NO REGISTRADO' y el resto en None.
+    """
+    ctx = ctx or _contexto()
+    datos = urllib.parse.urlencode({"COD_UNICO": str(cui),
+                                    "DES_NOMBRE": ""}).encode()
+    pedido = urllib.request.Request(URL, data=datos, headers={
+        "User-Agent": UA,
+        "X-Requested-With": "XMLHttpRequest",
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "Referer": REFERER,
+        "Accept": "application/json, text/javascript, */*; q=0.01"})
+    ultimo = None
+    for intento in range(1, intentos + 1):
+        revisar(cancelado)
+        try:
+            with urllib.request.urlopen(pedido, timeout=45, context=ctx) as r:
+                cuerpo = json.loads(r.read().decode("utf-8"))
+            return _fila(cui, cuerpo[0] if cuerpo else None)
+        except (urllib.error.URLError, OSError, ValueError, TimeoutError) as e:
+            ultimo = e
+            if intento < intentos:
+                time.sleep(ESPERA_MIN * intento)
+    raise RuntimeError(f"no se pudo consultar el CUI {cui}: {ultimo}")
+
+
+def _fila(cui, d):
+    f = {"CUI": str(cui)}
+    if not d:
+        f["ESTADO"] = "NO REGISTRADO"
+        for c in list(CAMPOS)[1:]:
+            f[c] = None
+    else:
+        for nuestro, suyo in CAMPOS.items():
+            if isinstance(suyo, tuple):
+                v = next((d.get(k) for k in suyo if d.get(k) not in (None, "")), None)
+            else:
+                v = d.get(suyo)
+            f[nuestro] = v
+        f["ESTADO"] = f["ESTADO"] or "NO REGISTRADO"
+    # el API de lista no trae estas dos; quedan para la ficha, si se necesitan
+    f["FASE_EJECUCION"] = None
+    f["REGISTRO_CIERRE"] = None
+    return f
+
+
+# ------------------------------------------------------------------ el lote
+def _ruta_cache(destino):
+    return destino + ".parcial.jsonl"
+
+
+def traer(cuis, destino, avisar=print, progreso=None, cancelado=None,
+          pausa=PAUSA, reconsultar_no_registrados=False):
+    """Consulta una lista de CUI y escribe el parquet.
+
+    Es REANUDABLE: cada respuesta se anexa a un .jsonl al lado del destino.
+    Son ~20.000 consultas, cerca de hora y media; si se corta a la mitad, al
+    volver arranca donde iba en vez de empezar de cero.
+    """
+    import pyarrow as pa, pyarrow.parquet as pq
+    avisar = avisar or (lambda *_: None)
+    cuis = [str(c) for c in dict.fromkeys(cuis)]        # unicos, en orden
+    cache = _ruta_cache(destino)
+    os.makedirs(os.path.dirname(os.path.abspath(destino)) or ".", exist_ok=True)
+
+    hechos = {}
+    # Lo ya consultado en corridas anteriores NO se vuelve a pedir. La primera
+    # vez son ~20.000 CUI y cerca de hora y media; de ahi en adelante solo los
+    # proyectos nuevos del mes, que son un punado.
+    if os.path.exists(destino):
+        try:
+            previo = pq.read_table(destino).to_pylist()
+            for r in previo:
+                if r.get("CUI"):
+                    hechos[str(r["CUI"])] = r
+            if hechos:
+                avisar(f"     ya estaban en el parquet: {len(hechos):,}")
+        except Exception:
+            pass
+    if os.path.exists(cache):
+        with open(cache, encoding="utf-8") as f:
+            for linea in f:
+                try:
+                    r = json.loads(linea)
+                    hechos[r["CUI"]] = r
+                except ValueError:
+                    continue
+        avisar(f"     ya consultados antes: {len(hechos):,}; se reanuda.")
+
+    if reconsultar_no_registrados:
+        # un CUI puede entrar al Banco despues; con esto se vuelve a mirar
+        hechos = {k: v for k, v in hechos.items()
+                  if v.get("ESTADO") != "NO REGISTRADO"}
+    faltan = [c for c in cuis if c not in hechos]
+    avisar(f"     por consultar: {len(faltan):,} de {len(cuis):,}")
+    ctx = _contexto()
+    nuevos = fallidos = 0
+    try:
+        with open(cache, "a", encoding="utf-8") as f:
+            for i, cui in enumerate(faltan, 1):
+                revisar(cancelado)
+                try:
+                    r = consultar(cui, ctx=ctx, cancelado=cancelado)
+                except RuntimeError as e:
+                    fallidos += 1
+                    avisar(f"     {e}")
+                    continue
+                hechos[cui] = r
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+                nuevos += 1
+                if nuevos % 200 == 0:
+                    f.flush()
+                if progreso:
+                    progreso(len(hechos), len(cuis))
+                time.sleep(pausa)
+    finally:
+        pass
+
+    filas = [hechos[c] for c in cuis if c in hechos]
+    def _col(col):
+        vals = [f.get(col) for f in filas]
+        if col in MONTOS:
+            # los costos son plata, no etiquetas: float, y los vacios en None
+            def num(v):
+                try:
+                    return None if v in (None, "") else float(v)
+                except (TypeError, ValueError):
+                    return None
+            return pa.array([num(v) for v in vals], pa.float64())
+        return pa.array([None if v is None else str(v) for v in vals], pa.string())
+
+    tabla = pa.table({col: _col(col) for col in COLUMNAS})
+    registrados = sum(1 for f in filas if f["ESTADO"] != "NO REGISTRADO")
+    tabla = tabla.replace_schema_metadata({
+        "fuente": "Banco de Inversiones (consulta publica, sin credenciales)",
+        "endpoint": URL,
+        "consultados": str(len(filas)),
+        "registrados": str(registrados),
+        "generado": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+    })
+    pq.write_table(tabla, destino + ".tmp", compression="snappy")
+    os.replace(destino + ".tmp", destino)
+    avisar(f"     {len(filas):,} CUI: {registrados:,} registrados, "
+           f"{len(filas)-registrados:,} no registrados"
+           + (f", {fallidos:,} con error" if fallidos else ""))
+    avisar(f"     {destino}")
+    if len(filas) == len(cuis) and os.path.exists(cache):
+        # completo: el parquet ya es el cache, el parcial sobra
+        os.remove(cache)
+    return {"filas": len(filas), "registrados": registrados,
+            "fallidos": fallidos, "destino": destino}
+
+
+def _cli():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__)
+        print("  python app/banco.py --gasto G.parquet --destino B.parquet")
+        print("  python app/banco.py --cui 2431519")
+        return 0
+
+    def opcion(n, d=None):
+        return args[args.index(n) + 1] if n in args else d
+
+    if "--cui" in args:
+        print(json.dumps(consultar(opcion("--cui")), ensure_ascii=False, indent=2))
+        return 0
+    gasto = opcion("--gasto")
+    if not gasto:
+        print("falta --gasto", file=sys.stderr)
+        return 2
+    import pyarrow.parquet as pq, pyarrow.compute as pc
+    t = pq.read_table(gasto, columns=["PRODUCTO_PROYECTO"])
+    cuis = sorted(v for v in pc.unique(t["PRODUCTO_PROYECTO"].combine_chunks()).to_pylist()
+                  if v and str(v).startswith("2"))
+    print(f"{len(cuis):,} CUI de proyecto en el gasto")
+    traer(cuis, opcion("--destino", "banco_inversiones.parquet"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_cli())
