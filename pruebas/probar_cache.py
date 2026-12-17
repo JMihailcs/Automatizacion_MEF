@@ -85,6 +85,33 @@ def main():
            "el archivo mudado aparece al lado del parquet nuevo")
         ok(not os.path.exists(marca), "y ya no esta en la ubicacion vieja")
         ok(rutas.migrar_cache(destino2) == 0, "correrla de nuevo no hace nada")
+
+        # --- 6. una descarga A MEDIAS hecha por la version anterior ---------
+        # El caso real: el usuario esta bajando con la version vieja cuando
+        # actualiza. El CSV a medias y su .meta.json tienen que viajar JUNTOS,
+        # porque sin el meta se pierde el ETag y la descarga vuelve a empezar.
+        import descargar, json
+        viejo_c = rutas._legado_crudos()
+        os.makedirs(viejo_c, exist_ok=True)
+        csv = os.path.join(viejo_c, "2026-Ingreso-Mensual.csv")
+        with open(csv, "wb") as f:
+            f.write(b"x" * 4096)                      # pedazo bajado
+        info = {"nombre": "2026-Ingreso-Mensual.csv", "bytes": 999999,
+                "etag": "17aba496-662534e8a9994", "modificado": ""}
+        with open(csv + ".meta.json", "w") as f:
+            json.dump({"etag": info["etag"], "completo": False}, f)
+
+        destino3 = os.path.join(tmp, "tercera", "cusco_ingresos.parquet")
+        os.makedirs(os.path.dirname(destino3), exist_ok=True)
+        rutas.migrar_cache(destino3)
+        nuevo_csv = os.path.join(tmp, "tercera", "crudos",
+                                 "2026-Ingreso-Mensual.csv")
+        ok(os.path.exists(nuevo_csv), "el CSV a medias se muda con la app")
+        ok(os.path.exists(nuevo_csv + ".meta.json"),
+           "y su .meta.json se muda con el")
+        ok(os.path.getsize(nuevo_csv) == 4096, "llega entero, no truncado")
+        ok(descargar._se_puede_reanudar(nuevo_csv, info),
+           "despues de mudarse la descarga SIGUE desde donde iba")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

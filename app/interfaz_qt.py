@@ -27,6 +27,17 @@ from cancelar import Cancelado
 from grafico import Grafico
 from stepper import Stepper
 
+# La pestana de derivadas no descarga nada: sus nodos son las tablas que
+# escribe, en orden. Ver derivadas.TABLAS.
+CLAVE_DERIVADAS = "derivadas"
+PASOS_DERIVADAS = [
+    ("Dim_anio",     "los años con dato"),
+    ("Dim_provincia", "las 13 provincias"),
+    ("Dim_distrito",  "los 116 distritos"),
+    ("CUI_Coincid.",  "MEF ∩ Banco de Inv."),
+    ("Proyectos",     "canon por proyecto"),
+]
+
 
 # ----------------------------------------------------------------- hilo
 class Trabajador(QThread):
@@ -61,6 +72,37 @@ class Trabajador(QThread):
             self.fallo.emit(f"Falta una dependencia: {e}")
         except Exception as e:
             self.fallo.emit(descargar.explicar(e))
+            if os.environ.get("MEF_DEBUG"):
+                self.log.emit(traceback.format_exc())
+
+
+class TrabajadorDerivadas(QThread):
+    """Regenera las tablas derivadas. No descarga: lee los parquet ya hechos."""
+    log = Signal(str)
+    paso = Signal(int, str, str)
+    listo = Signal(dict)
+    fallo = Signal(str)
+    cancelado = Signal()
+
+    def __init__(self, ingreso, gasto, carpeta, banco, padre=None):
+        super().__init__(padre)
+        self.ingreso, self.gasto = ingreso, gasto
+        self.carpeta, self.banco = carpeta, banco
+
+    def run(self):
+        try:
+            import derivadas
+            r = derivadas.correr(self.ingreso, self.gasto, self.carpeta,
+                                 banco=self.banco, avisar=self.log.emit,
+                                 paso=lambda n, e, d: self.paso.emit(n, e, d),
+                                 cancelado=self.isInterruptionRequested)
+            self.listo.emit(r)
+        except Cancelado:
+            self.cancelado.emit()
+        except ImportError as e:
+            self.fallo.emit(f"Falta una dependencia: {e}")
+        except Exception as e:
+            self.fallo.emit(str(e))
             if os.environ.get("MEF_DEBUG"):
                 self.log.emit(traceback.format_exc())
 
@@ -275,9 +317,21 @@ class Metrica(QWidget):
 
     def poner(self, texto):
         self.val.setText(texto)
+        self._remedir()
 
     def poner_etiqueta(self, texto):
         self.et.setText(texto.upper())
+        self._remedir()
+
+    def _remedir(self):
+        """Avisa al layout que el contenido cambio de ancho.
+
+        updateGeometry y no adjustSize: adjustSize encoge el widget al
+        sizeHint de golpe, asi que al poner una etiqueta corta recortaba la
+        cifra, que es mas ancha. updateGeometry deja que el layout decida.
+        """
+        for w in (self.et, self.val, self):
+            w.updateGeometry()
 
 
 # --------------------------------------------------------------- ventana
@@ -451,8 +505,18 @@ class Ventana(QWidget):
             b.clicked.connect(lambda _=False, k=c.clave: self._cambiar_conjunto(k))
             self.tabs[c.clave] = b
             h.addWidget(b)
+        b = QPushButton("DERIVADAS")
+        b.setObjectName("tab")
+        b.setCheckable(True)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setToolTip("Tablas que el tablero calcula a partir de ingreso y "
+                     "gasto. No descarga nada.")
+        b.clicked.connect(lambda _=False: self._cambiar_conjunto(CLAVE_DERIVADAS))
+        self.tabs[CLAVE_DERIVADAS] = b
+        h.addWidget(b)
         h.addStretch(1)
-        h.addWidget(self._mono("PERIODO"))
+        self.lbl_periodo = self._mono("PERIODO")
+        h.addWidget(self.lbl_periodo)
         self.periodo = QComboBox()
         self.periodo.setObjectName("periodo")
         self.periodo.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -500,16 +564,68 @@ class Ventana(QWidget):
 
     def _cambiar_conjunto(self, clave):
         if self.trabajador and self.trabajador.isRunning():
+            actual = self.conjunto.clave if self.conjunto else CLAVE_DERIVADAS
             for k, b in self.tabs.items():
-                b.setChecked(k == self.conjunto.clave)
+                b.setChecked(k == actual)
             return
-        self.conjunto = conjuntos.TODOS[clave]
         for k, b in self.tabs.items():
             b.setChecked(k == clave)
+        if clave == CLAVE_DERIVADAS:
+            self.conjunto = None
+            self._aplicar_derivadas()
+            return
+        self.conjunto = conjuntos.TODOS[clave]
         self._aplicar_conjunto()
+
+    def _aplicar_derivadas(self):
+        """La pestana que no descarga. Sin periodo y sin metricas de montos:
+        lo que produce son tablas de apoyo, no cifras de control."""
+        self.periodo.setVisible(False)
+        self.lbl_periodo.setVisible(False)
+        self.lbl_peso.setVisible(False)
+        # PIA y PIM son cifras de presupuesto: aca no hay ninguna que mostrar
+        self.m_pia.setVisible(False)
+        self.m_pim.setVisible(False)
+        self.t1.setText("TABLAS")
+        self.t2.setText("DERIVADAS")
+        self.sub.setText("Calculadas desde ingreso y gasto. No descarga nada.")
+        for m in (self.m_pia, self.m_pim, self.m_pri, self.m_filas):
+            m.poner("—")
+        self.m_pri.poner_etiqueta("Filas")
+        self.m_filas.poner_etiqueta("Tablas")
+        self.grafico.limpiar()
+        self.pie_res.setText("ESPERANDO")
+        self.pie_res.setStyleSheet(f"color:{tema.TINTA_TENUE};")
+        self.stepper.poner_pasos(PASOS_DERIVADAS)
+        self.stepper.reiniciar()
+        self.barra.hide()
+        self.log.clear()
+        carpeta = os.path.dirname(os.path.abspath(
+            self.cfg["parquet"]["gasto"]))
+        self.lbl_ruta.setText(self._corta(carpeta))
+        self.lbl_ruta.setToolTip(carpeta)
+        self.btn_ruta.setText("BANCO DE INV.")
+        self.lbl_destino.setText("CARPETA DONDE SE ESCRIBEN")
+        self.escribir("Regenera las tablas de apoyo que el tablero calcula a "
+                      "partir de ingreso y gasto.")
+        self.escribir("")
+        for nombre, refs, fuente in __import__("derivadas").TABLAS:
+            self.escribir(f"  {nombre:<20} {refs:>3} referencias en los "
+                          f"visuales   ({fuente})")
+        self.escribir("")
+        self.escribir("Necesita que ingreso y gasto ya esten generados.")
 
     def _aplicar_conjunto(self):
         c = self.conjunto
+        self.btn_ruta.setText("CAMBIAR")
+        self.lbl_destino.setText("ARCHIVO QUE LEE POWER BI")
+        self.periodo.setVisible(True)
+        self.lbl_periodo.setVisible(True)
+        self.lbl_peso.setVisible(True)
+        self.m_pia.setVisible(True)
+        self.m_pim.setVisible(True)
+        self.m_filas.poner_etiqueta("Filas de Cusco")
+        self.stepper.poner_pasos(flujo.PASOS)
         self._llenar_periodos()
         self._cambiar_periodo()
         l1, l2 = c.titulo.split("\n")
@@ -631,7 +747,8 @@ class Ventana(QWidget):
 
         col = QVBoxLayout()
         col.setSpacing(3)
-        col.addWidget(self._mono("ARCHIVO QUE LEE POWER BI"))
+        self.lbl_destino = self._mono("ARCHIVO QUE LEE POWER BI")
+        col.addWidget(self.lbl_destino)
         self.lbl_ruta = QLabel("")
         self.lbl_ruta.setFont(QFont(self.mono, 8))
         self.lbl_ruta.setStyleSheet(f"color:{tema.TINTA};")
@@ -722,6 +839,8 @@ class Ventana(QWidget):
         self.log.appendPlainText(texto.rstrip("\n"))
 
     def elegir_ruta(self):
+        if self.conjunto is None:
+            return self._elegir_banco()
         actual = self.cfg["parquet"][self.conjunto.clave]
         ruta, _ = QFileDialog.getSaveFileName(
             self, "¿Dónde va el .parquet que lee Power BI?", actual,
@@ -733,8 +852,25 @@ class Ventana(QWidget):
             self.lbl_ruta.setText(self._corta(r))
             self.lbl_ruta.setToolTip(r)
 
+    def _elegir_banco(self):
+        """El parquet del Banco de Inversiones, que no se puede descargar.
+
+        Sin el, CUI_Coincidentes no sale y 'ultimos proyectos' queda con sus
+        7 columnas registrales vacias. Las otras 13 salen igual del MEF.
+        """
+        actual = self.cfg.get("banco_inversiones") or ""
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Parquet del Banco de Inversiones (con la columna CUI)",
+            actual, "Parquet (*.parquet);;Todos los archivos (*)")
+        if not ruta:
+            return
+        self.cfg["banco_inversiones"] = os.path.normpath(ruta)
+        flujo.guardar_config(self.cfg)
+        self.escribir(f"Banco de Inversiones: {self.cfg['banco_inversiones']}")
+
     def abrir_carpeta(self):
-        carpeta = os.path.dirname(self.cfg["parquet"][self.conjunto.clave]) or RAIZ
+        clave = self.conjunto.clave if self.conjunto else "gasto"
+        carpeta = os.path.dirname(self.cfg["parquet"][clave]) or RAIZ
         if not os.path.isdir(carpeta):
             QMessageBox.information(self, "Carpeta", f"Todavía no existe:\n{carpeta}")
             return
@@ -760,8 +896,22 @@ class Ventana(QWidget):
         self.lbl_estado.setText("TRABAJANDO")
         self.lbl_estado.setStyleSheet(f"color:{tema.AZUL};")
 
-        self.trabajador = Trabajador(self.cfg["parquet"][self.conjunto.clave],
-                                     self.conjunto, self._anios_elegidos(), self)
+        if self.conjunto is None:
+            ing = self.cfg["parquet"]["ingreso"]
+            gas = self.cfg["parquet"]["gasto"]
+            faltan = [n for n, r in (("ingreso", ing), ("gasto", gas))
+                      if not os.path.exists(r)]
+            if faltan:
+                self._mal("Falta generar " + " y ".join(faltan) +
+                          ". Corre esas pestañas primero: las tablas "
+                          "derivadas se calculan a partir de sus parquet.")
+                return
+            self.trabajador = TrabajadorDerivadas(
+                ing, gas, os.path.dirname(os.path.abspath(gas)),
+                self.cfg.get("banco_inversiones"), self)
+        else:
+            self.trabajador = Trabajador(self.cfg["parquet"][self.conjunto.clave],
+                                         self.conjunto, self._anios_elegidos(), self)
         self.trabajador.log.connect(self.escribir)
         self.trabajador.paso.connect(self._marcar_paso)
         self.trabajador.progreso.connect(self._avance)
@@ -803,6 +953,15 @@ class Ventana(QWidget):
     def _bien(self, r):
         self._soltar()
         self.barra.hide()
+        if "hechas" in r:                     # vino de las tablas derivadas
+            self.m_pri.poner(tema.miles(r["filas"]))
+            self.m_filas.poner(str(len(r["hechas"])))
+            self.lbl_estado.setText("LISTO")
+            self.lbl_estado.setStyleSheet(f"color:{tema.OK};")
+            self.pie_res.setText(
+                f"{len(r['hechas'])} TABLA(S) · {tema.miles(r['filas'])} FILAS")
+            self.pie_res.setStyleSheet(f"color:{tema.TINTA};")
+            return
         self.m_pia.poner(tema.miles(r["pia"]))
         self.m_pim.poner(tema.miles(r["pim_vigente"]))
         self.m_pri.poner(tema.miles(r["principal"]))

@@ -7,6 +7,7 @@ definicion viva en el codigo y no en la memoria de quien las hizo.
 
   python app/derivadas.py scatter   --gasto G.parquet --empleo E.parquet
   python app/derivadas.py devengado --gasto G.parquet [--extra viejos.json]
+  python app/derivadas.py todas     --ingreso I.parquet --gasto G.parquet [--banco B.parquet]
 
 Reglas medidas, no supuestas (ver PLAN.md seccion 14).
 """
@@ -15,7 +16,7 @@ import datetime, os, sys
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "app"))
 
-import conjuntos  # noqa: E402
+import conjuntos, tema  # noqa: E402
 
 
 def _canon(tabla, col_rubro="RUBRO", col_tipo="TIPO_RECURSO"):
@@ -154,6 +155,233 @@ def devengado_anio(ruta_gasto, destino, extra=None, avisar=print):
     return tabla
 
 
+# --------------------------------------------------------------- dimensiones
+def _unicos(rutas_cols, orden=True):
+    """Valores distintos de una columna, leyendo varios parquet."""
+    import pyarrow.parquet as pq, pyarrow.compute as pc
+    vistos = set()
+    for ruta, col in rutas_cols:
+        if not ruta or not os.path.exists(ruta):
+            continue
+        t = pq.read_table(ruta, columns=[col])
+        vistos.update(v for v in pc.unique(t[col].combine_chunks()).to_pylist()
+                      if v is not None and str(v).strip() != "")
+    return sorted(vistos) if orden else list(vistos)
+
+
+def _escribir(tabla, destino, avisar):
+    import pyarrow.parquet as pq
+    os.makedirs(os.path.dirname(os.path.abspath(destino)) or ".", exist_ok=True)
+    pq.write_table(tabla, destino + ".tmp", compression="snappy")
+    os.replace(destino + ".tmp", destino)
+    avisar(f"     {os.path.basename(destino)}: {tabla.num_rows} filas")
+    return tabla
+
+
+def _meta(regla):
+    return {"que_es": regla,
+            "generado": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
+
+
+def dim_anio(ingreso, gasto, destino, extra=(), avisar=print):
+    """Los años con dato. 26 referencias en 10 visuales: es la mas usada."""
+    import pyarrow as pa
+    anios = sorted(set(_unicos([(ingreso, "ANO_DOC"), (gasto, "ANO_EJE")]))
+                   | {int(a) for a in extra})
+    t = pa.table({"ANIO": pa.array([int(a) for a in anios], pa.int64())}) \
+          .replace_schema_metadata(_meta("años con dato en ingreso o gasto"))
+    return _escribir(t, destino, avisar)
+
+
+def dim_provincia(ingreso, gasto, destino, avisar=print):
+    import pyarrow as pa
+    v = _unicos([(ingreso, "PROVINCIA_EJECUTORA_NOMBRE"),
+                 (gasto, "PROVINCIA_EJECUTORA_NOMBRE")])
+    t = pa.table({"PROVINCIA": pa.array(v, pa.string())}) \
+          .replace_schema_metadata(_meta("provincias con unidad ejecutora en Cusco"))
+    return _escribir(t, destino, avisar)
+
+
+def dim_distrito(ingreso, gasto, destino, avisar=print):
+    import pyarrow as pa
+    v = _unicos([(ingreso, "DISTRITO_EJECUTORA_NOMBRE"),
+                 (gasto, "DISTRITO_EJECUTORA_NOMBRE")])
+    t = pa.table({"DISTRITO": pa.array(v, pa.string())}) \
+          .replace_schema_metadata(_meta("distritos con unidad ejecutora en Cusco"))
+    return _escribir(t, destino, avisar)
+
+
+# ------------------------------------------------------------------ proyectos
+# Las 7 columnas que vienen del Banco de Inversiones y NO del MEF. Si hay un
+# parquet local con ellas se cruzan por CUI; si no, la tabla sale igual con
+# esas columnas vacias y las 13 del MEF completas.
+COLS_BANCO = ("ESTADO", "NOMBRE_PROYECTO_BI", "TIPO_FORMATO", "SITUACION",
+              "COSTO_VIABLE", "COSTO_ACTUALIZADO", "REGISTRO_CIERRE")
+
+
+def ultimos_proyectos(gasto, destino, banco=None, avisar=print):
+    """Un renglon por (año, proyecto, ejecutora, funcion) del canon gasifero.
+
+    Las 13 columnas que salen del MEF estan verificadas: el MONTO_TOTAL
+    reproduce el del tablero en 56.550 de 56.550 claves (PLAN.md 14.1), y
+    ESTADO_EJECUCION es MONTO_TOTAL > 0 sin una sola excepcion (14.2).
+    """
+    import pyarrow as pa, pyarrow.parquet as pq, pyarrow.compute as pc
+
+    g = pq.read_table(gasto, columns=[
+        "ANO_EJE", "PRODUCTO_PROYECTO", "PRODUCTO_PROYECTO_NOMBRE",
+        "PROVINCIA_EJECUTORA_NOMBRE", "DISTRITO_EJECUTORA_NOMBRE",
+        "NIVEL_GOBIERNO_NOMBRE", "EJECUTORA_NOMBRE", "FUNCION_NOMBRE",
+        "MONTO_DEVENGADO", "RUBRO", "TIPO_RECURSO"])
+    g = _canon(g)
+    g = g.filter(pc.starts_with(g["PRODUCTO_PROYECTO"], conjuntos.PREFIJO_PROYECTO))
+    avisar(f"     canon gasifero, solo proyectos: {g.num_rows:,} filas")
+
+    llaves = ["ANO_EJE", "PRODUCTO_PROYECTO", "PRODUCTO_PROYECTO_NOMBRE",
+              "PROVINCIA_EJECUTORA_NOMBRE", "DISTRITO_EJECUTORA_NOMBRE",
+              "NIVEL_GOBIERNO_NOMBRE", "EJECUTORA_NOMBRE", "FUNCION_NOMBRE"]
+    ag = g.group_by(llaves).aggregate([("MONTO_DEVENGADO", "sum")])
+    monto = ag["MONTO_DEVENGADO_sum"]
+    cols = {
+        "ANIO":            ag["ANO_EJE"],
+        "CUI":             ag["PRODUCTO_PROYECTO"],
+        "NOMBRE_PROYECTO": ag["PRODUCTO_PROYECTO_NOMBRE"],
+        "PROVINCIA":       ag["PROVINCIA_EJECUTORA_NOMBRE"],
+        "DISTRITO":        ag["DISTRITO_EJECUTORA_NOMBRE"],
+        "NIVEL_GOBIERNO":  ag["NIVEL_GOBIERNO_NOMBRE"],
+        "EJECUTORA":       ag["EJECUTORA_NOMBRE"],
+        "FUNCION":         ag["FUNCION_NOMBRE"],
+        "MONTO_TOTAL":     monto,
+        "ESTADO_EJECUCION": pc.if_else(pc.greater(monto, 0),
+                                       "CON EJECUCIÓN", "SIN EJECUCIÓN"),
+    }
+    t = pa.table(cols)
+
+    # las columnas del Banco de Inversiones, si hay de donde sacarlas
+    mapa, faltan = {}, 0
+    if banco and os.path.exists(banco):
+        b = pq.read_table(banco)
+        disponibles = [c for c in COLS_BANCO if c in b.column_names]
+        clave = "CUI" if "CUI" in b.column_names else None
+        if clave and disponibles:
+            filas = b.select([clave] + disponibles).to_pylist()
+            mapa = {str(f[clave]): f for f in filas}
+            avisar(f"     Banco de Inversiones: {len(mapa):,} CUI desde "
+                   f"{os.path.basename(banco)}")
+    for c in COLS_BANCO:
+        if mapa:
+            vals = []
+            for cui in t["CUI"].to_pylist():
+                f = mapa.get(str(cui))
+                if f is None:
+                    faltan += 1
+                vals.append(None if f is None else
+                            (f.get(c) if c != "NOMBRE_PROYECTO_BI"
+                             else f.get("NOMBRE") or f.get("NOMBRE_PROYECTO_BI")))
+            t = t.append_column(c, pa.array([None if v is None else str(v) for v in vals],
+                                            pa.string()))
+        else:
+            t = t.append_column(c, pa.array([None] * t.num_rows, pa.string()))
+    if mapa and faltan:
+        avisar(f"     AVISO: {faltan // len(COLS_BANCO):,} proyecto(s) sin par "
+               f"en el Banco de Inversiones; sus columnas quedan vacias.")
+    if not mapa:
+        avisar("     AVISO: sin archivo del Banco de Inversiones; las 7 columnas "
+               "registrales quedan vacias. Las otras 13 salen igual del MEF.")
+
+    t = t.replace_schema_metadata(_meta(
+        "proyectos de canon gasifero por año; MONTO_TOTAL = devengado, "
+        "ESTADO_EJECUCION = MONTO_TOTAL > 0"))
+    return _escribir(t, destino, avisar)
+
+
+def cui_coincidentes(gasto, banco, destino, avisar=print):
+    """Los CUI del gasto que tambien estan en el Banco de Inversiones.
+
+    Verificado: son exactamente la interseccion, 17.895 de 25.963.
+    """
+    import pyarrow as pa, pyarrow.parquet as pq, pyarrow.compute as pc
+    if not (banco and os.path.exists(banco)):
+        avisar("     CUI_Coincidentes: se omite, falta el archivo del Banco "
+               "de Inversiones.")
+        return None
+    g = pq.read_table(gasto, columns=["PRODUCTO_PROYECTO"])
+    gc = {v for v in pc.unique(g["PRODUCTO_PROYECTO"].combine_chunks()).to_pylist() if v}
+    b = pq.read_table(banco, columns=["CUI"])
+    bc = {str(v) for v in b["CUI"].to_pylist() if v is not None}
+    v = sorted(gc & bc)
+    avisar(f"     interseccion: {len(v):,} de {len(gc):,} CUI del gasto")
+    t = pa.table({"PRODUCTO_PROYECTO": pa.array(v, pa.string())}) \
+          .replace_schema_metadata(_meta(
+              "CUI presentes en el gasto del MEF y en el Banco de Inversiones"))
+    return _escribir(t, destino, avisar)
+
+
+# ------------------------------------------------------------------ el flujo
+# Solo tablas que ALIMENTAN un visual del tablero. Las huerfanas no se generan.
+# El numero es cuantas referencias tiene en los 105 visuales.
+TABLAS = [
+    ("Dim_anio",                 26, "MEF"),
+    ("Dim_provincia",            19, "MEF"),
+    ("Dim_distrito",             16, "MEF"),
+    ("CUI_Coincidentes",          8, "MEF + Banco de Inversiones"),
+    ("ultimos proyectos",         3, "MEF + Banco de Inversiones"),
+]
+
+
+def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
+           cancelado=None):
+    """Regenera las tablas derivadas. No descarga nada.
+
+    Lee los dos parquet que ya produjo la app y escribe al lado del de gasto,
+    salvo que se diga otra cosa.
+    """
+    from cancelar import revisar
+    avisar = avisar or (lambda *_: None)
+    carpeta = carpeta or os.path.dirname(os.path.abspath(gasto))
+    os.makedirs(carpeta, exist_ok=True)
+
+    def marcar(n, estado, detalle=""):
+        if paso:
+            paso(n, estado, detalle)
+
+    def ruta(nombre):
+        return os.path.join(carpeta, nombre + ".parquet")
+
+    hechas, omitidas = [], []
+    trabajos = [
+        ("Dim_anio",         lambda: dim_anio(ingreso, gasto, ruta("Dim_anio"),
+                                              avisar=avisar)),
+        ("Dim_provincia",    lambda: dim_provincia(ingreso, gasto,
+                                                   ruta("Dim_provincia"), avisar=avisar)),
+        ("Dim_distrito",     lambda: dim_distrito(ingreso, gasto,
+                                                  ruta("Dim_distrito"), avisar=avisar)),
+        ("CUI_Coincidentes", lambda: cui_coincidentes(gasto, banco,
+                                                      ruta("CUI_Coincidentes"),
+                                                      avisar=avisar)),
+        ("ultimos proyectos", lambda: ultimos_proyectos(gasto,
+                                                        ruta("ultimos proyectos"),
+                                                        banco=banco, avisar=avisar)),
+    ]
+    for i, (nombre, hacer) in enumerate(trabajos, 1):
+        revisar(cancelado)
+        marcar(i, "curso", nombre)
+        avisar(f"{i}/{len(trabajos)}  {nombre}")
+        t = hacer()
+        if t is None:
+            omitidas.append(nombre)
+            marcar(i, "hecho", "omitida")
+        else:
+            hechas.append((nombre, t.num_rows))
+            marcar(i, "hecho", f"{tema.miles(t.num_rows)} filas")
+    avisar("")
+    avisar(f"Listo: {len(hechas)} tabla(s) en {carpeta}")
+    if omitidas:
+        avisar(f"Omitidas por falta de fuente: {', '.join(omitidas)}")
+    return {"carpeta": carpeta, "hechas": hechas, "omitidas": omitidas,
+            "filas": sum(n for _, n in hechas)}
+
+
 def _cli():
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help"):
@@ -169,6 +397,13 @@ def _cli():
             print("faltan --gasto y --empleo", file=sys.stderr)
             return 2
         scatter_mes_anio(gasto, empleo, destino)
+        return 0
+    if args[0] == "todas":
+        ing, gas = opcion("--ingreso"), opcion("--gasto")
+        if not (ing and gas):
+            print("faltan --ingreso y --gasto", file=sys.stderr)
+            return 2
+        correr(ing, gas, opcion("--carpeta"), opcion("--banco"))
         return 0
     if args[0] == "devengado":
         gasto = opcion("--gasto")

@@ -10,14 +10,20 @@ No reemplaza al tablero: es una verificacion rapida de que lo que se acaba de
 generar no tiene un agujero.
 
 Decisiones de forma (ver la guia de visualizacion):
-  - barras y no linea: cada anio es una magnitud discreta y comparable
+  - area con linea y puntos, como un grafico de cotizacion: la serie es
+    continua en el tiempo y lo que importa es la FORMA, no comparar un anio
+    contra otro de a pares. Con barras cada anio se lee aislado; con area se
+    lee la trayectoria, que es lo que deja ver un agujero de un vistazo.
+  - el degradado bajo la linea da peso visual al area sin competir con ella:
+    arranca en el color de marca con poca opacidad y se apaga contra el fondo
   - una sola serie, asi que no hace falta leyenda: el titulo la nombra
-  - etiquetas solo en el primero, el ultimo y el maximo; nunca en cada barra
-  - el color de relleno es un paso mas claro que el acento de marca, que es
-    demasiado oscuro para areas grandes
+  - etiquetas solo en el primero, el ultimo y el maximo; nunca en cada punto
+  - al pasar el cursor, una guia vertical y el punto resaltado, que es la
+    convencion de los graficos de cotizacion
 """
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import (QBrush, QColor, QFont, QLinearGradient, QPainter,
+                           QPainterPath, QPen)
 from PySide6.QtWidgets import QWidget
 
 import tema
@@ -27,8 +33,10 @@ MARGEN_IZQ = 4
 MARGEN_DER = 4
 ALTO_EJE = 20        # espacio para los anios
 ALTO_TITULO = 26
-HUECO = 3            # separacion entre barras
-RADIO = 4            # remate redondeado arriba
+MARGEN_PTO = 7       # aire a los lados para que el punto no se corte
+GROSOR_LINEA = 2.0
+RADIO_PTO = 2.8      # punto normal
+RADIO_PTO_ACT = 4.6  # punto bajo el cursor
 
 
 class Grafico(QWidget):
@@ -64,10 +72,16 @@ class Grafico(QWidget):
     def _indice_en(self, x):
         if not self.datos:
             return -1
-        ancho = self.width() - MARGEN_IZQ - MARGEN_DER
-        paso = ancho / len(self.datos)
-        i = int((x - MARGEN_IZQ) // paso)
-        return i if 0 <= i < len(self.datos) else -1
+        n = len(self.datos)
+        if n == 1:
+            return 0
+        izq = MARGEN_IZQ + MARGEN_PTO
+        ancho = self.width() - izq - MARGEN_DER - MARGEN_PTO
+        paso = ancho / (n - 1)
+        # el punto MAS CERCANO, no la franja: en un grafico de linea el
+        # usuario apunta al punto, no al tramo entre dos
+        i = int(round((x - izq) / paso))
+        return max(0, min(n - 1, i))
 
     def mouseMoveEvent(self, e):
         i = self._indice_en(e.position().x())
@@ -109,59 +123,98 @@ class Grafico(QWidget):
                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                    unidad)
 
-        arriba = ALTO_TITULO + 16        # sitio para la etiqueta del maximo
+        # 22 y no menos: la etiqueta del maximo se dibuja 21 px por encima
+        # de su punto, y con menos reserva se mete en la banda del titulo
+        arriba = ALTO_TITULO + 22
         base = self.height() - ALTO_EJE
         alto_util = base - arriba
-        ancho = self.width() - MARGEN_IZQ - MARGEN_DER
-        paso = ancho / len(self.datos)
-        grosor = max(3.0, paso - HUECO)
+        izq = MARGEN_IZQ + MARGEN_PTO
+        ancho = self.width() - izq - MARGEN_DER - MARGEN_PTO
+        n = len(self.datos)
+        paso = ancho / max(n - 1, 1)
+
+        # Con un solo anio no hay linea que trazar: se centra el punto.
+        puntos = [QPointF(izq + (i * paso if n > 1 else ancho / 2),
+                          base - max(1.0, alto_util * (v / tope)))
+                  for i, (_, v) in enumerate(self.datos)]
+
+        # --- area bajo la linea, con degradado ---
+        area = QPainterPath()
+        area.moveTo(puntos[0].x(), base)
+        for pt in puntos:
+            area.lineTo(pt)
+        area.lineTo(puntos[-1].x(), base)
+        area.closeSubpath()
+
+        grad = QLinearGradient(0, arriba, 0, base)
+        c = QColor(tema.GRAFICO)
+        arr, med, aba = QColor(c), QColor(c), QColor(c)
+        arr.setAlpha(86); med.setAlpha(34); aba.setAlpha(0)
+        grad.setColorAt(0.0, arr)
+        grad.setColorAt(0.55, med)
+        grad.setColorAt(1.0, aba)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(grad))
+        p.drawPath(area)
 
         # --- linea de base, recesiva ---
         p.setPen(QPen(QColor(tema.GRAFICO_EJE), 1))
-        p.drawLine(int(MARGEN_IZQ), int(base), int(self.width() - MARGEN_DER), int(base))
+        p.drawLine(int(MARGEN_IZQ), int(base),
+                   int(self.width() - MARGEN_DER), int(base))
 
         i_max = valores.index(tope)
-        destacados = {0, len(self.datos) - 1, i_max}
+        activo = self._encima
 
+        # --- guia vertical bajo el cursor, por detras de la linea ---
+        if 0 <= activo < n:
+            lapiz = QPen(QColor(tema.GRAFICO_EJE), 1, Qt.PenStyle.DashLine)
+            p.setPen(lapiz)
+            p.drawLine(int(puntos[activo].x()), int(arriba - 6),
+                       int(puntos[activo].x()), int(base))
+
+        # --- la linea ---
+        linea = QPainterPath()
+        linea.moveTo(puntos[0])
+        for pt in puntos[1:]:
+            linea.lineTo(pt)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(tema.GRAFICO_FUERTE), GROSOR_LINEA,
+                      Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                      Qt.PenJoinStyle.RoundJoin))
+        p.drawPath(linea)
+
+        # --- los puntos ---
+        # El punto activo lleva un aro del color del fondo para despegarse de
+        # la linea; sin el se confunde con un engrosamiento del trazo.
+        for i, pt in enumerate(puntos):
+            es = i == activo
+            r = RADIO_PTO_ACT if es else RADIO_PTO
+            if es:
+                p.setPen(QPen(QColor(tema.FONDO_ALT), 2.5))
+            else:
+                p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(tema.GRAFICO_FUERTE if es else tema.GRAFICO))
+            p.drawEllipse(pt, r, r)
+
+        p.setBrush(Qt.BrushStyle.NoBrush)
         for i, (anio, valor) in enumerate(self.datos):
-            x = MARGEN_IZQ + i * paso + (paso - grosor) / 2
-            alto = max(2.0, alto_util * (valor / tope))
-            caja = QRectF(x, base - alto, grosor, alto)
-
-            activo = i == self._encima
-            p.setBrush(QColor(tema.GRAFICO_FUERTE if activo else tema.GRAFICO))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.drawPath(self._barra(caja))
-
-            # anios: solo los extremos y el de debajo del cursor, si no se pisan
-            if i in (0, len(self.datos) - 1) or activo:
+            es = i == activo
+            # anios: solo los extremos y el de debajo del cursor
+            if i in (0, n - 1) or es:
                 p.setFont(self.f_eje)
-                p.setPen(QColor(tema.TINTA if activo else tema.TINTA_TENUE))
-                p.drawText(QRectF(MARGEN_IZQ + i * paso - 12, base + 4, paso + 24, 14),
+                p.setPen(QColor(tema.TINTA if es else tema.TINTA_TENUE))
+                p.drawText(QRectF(puntos[i].x() - 26, base + 4, 52, 14),
                            Qt.AlignmentFlag.AlignCenter, str(anio))
-
-            # valor: el maximo siempre, y el que este bajo el cursor
-            if activo or (i in destacados and self._encima == -1 and i == i_max):
+            # valor: el maximo cuando no hay cursor, y el que este bajo el cursor
+            if es or (activo == -1 and i == i_max):
                 p.setFont(self.f_valor)
                 p.setPen(QColor(tema.TINTA))
-                p.drawText(QRectF(MARGEN_IZQ + i * paso - 34, base - alto - 18,
-                                  paso + 68, 16),
-                           Qt.AlignmentFlag.AlignCenter,
-                           tema.miles(valor / escala, 0 if escala > 1 else 0))
+                caja = QRectF(puntos[i].x() - 44, puntos[i].y() - 21, 88, 16)
+                # que no se salga por los costados
+                if caja.left() < MARGEN_IZQ:
+                    caja.moveLeft(MARGEN_IZQ)
+                if caja.right() > self.width() - MARGEN_DER:
+                    caja.moveRight(self.width() - MARGEN_DER)
+                p.drawText(caja, Qt.AlignmentFlag.AlignCenter,
+                           tema.miles(valor / escala, 0))
         p.end()
-
-    @staticmethod
-    def _barra(caja):
-        """Barra con las esquinas de arriba redondeadas y la base recta."""
-        r = min(RADIO, caja.width() / 2, caja.height())
-        ruta = QPainterPath()
-        ruta.moveTo(caja.left(), caja.bottom())
-        ruta.lineTo(caja.left(), caja.top() + r)
-        ruta.quadTo(QPointF(caja.left(), caja.top()),
-                    QPointF(caja.left() + r, caja.top()))
-        ruta.lineTo(caja.right() - r, caja.top())
-        ruta.quadTo(QPointF(caja.right(), caja.top()),
-                    QPointF(caja.right(), caja.top() + r))
-        ruta.lineTo(caja.right(), caja.bottom())
-        ruta.closeSubpath()
-        return ruta

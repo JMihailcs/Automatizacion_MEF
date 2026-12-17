@@ -58,6 +58,14 @@ class Stepper(QWidget):
         self._reloj.timeout.connect(self._latir)
 
     # ---------------------------------------------------------------- api
+    def poner_pasos(self, pasos):
+        """Cambia los nodos del grafo. Lo usan las pestanas que no descargan:
+        sus pasos no son consultar/descargar/... sino otros."""
+        if list(pasos) == list(self.pasos):
+            return
+        self.pasos = list(pasos)
+        self.reiniciar()
+
     def reiniciar(self):
         self.estados = ["pendiente"] * len(self.pasos)
         self.detalles = [""] * len(self.pasos)
