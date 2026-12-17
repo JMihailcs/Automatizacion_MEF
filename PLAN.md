@@ -1684,3 +1684,75 @@ Los tres problemas son el mismo tipo de error, y ninguno se ve en el tablero:
 Los tres producen gráficos que se ven bien. **Ninguno falla, todos mienten.**
 Por eso la regla que conviene adoptar: una cifra entra al tablero solo si se
 puede rastrear hasta una fila de una fuente, y el procedimiento está escrito.
+
+---
+
+## 25. Población corregida, y una sola carpeta
+
+### 25.1 El arreglo no necesitó ir al INEI
+
+El dato correcto ya estaba en la carpeta. `poblacion limpio xlsx - Sheet1`
+trae **2 580 filas con una columna `TIPO`**: 2 320 de `DISTRITO` y 260 de
+`PROVINCIA`. La tabla que usaba el tablero se quedó, para los 8 distritos
+homónimos, con la fila de **provincia**.
+
+El arreglo es filtrar `TIPO = 'DISTRITO'`. Verificado:
+
+| | Tabla rota | Corregida | Censo INEI |
+|---|---:|---:|---:|
+| Cusco 2007 | 1 777 650 | **1 247 503** | 1 171 403 |
+| Distrito de Cusco 2007 | 390 059 | **115 867** | 108 798 |
+
+El origen es además consistente consigo mismo: la suma de los 116 distritos
+da el mismo total que la suma de las 13 provincias, **todos los años**. Y los
+8 distritos que figuran en cero son los creados después de 2007 (Megantoni,
+Inkawasi, Villa Kintiarina, Villa Virgen, Kumpirushiato, Cielo Punco,
+Manitea, Asháninka), que es lo correcto.
+
+`poblacion_distrital()` aborta si el archivo no trae `TIPO`, y avisa si el
+total de 2007 pasa de 1 600 000, que sería señal de que volvieron a colarse
+filas de provincia.
+
+### 25.2 Una carpeta, no una ruta por archivo
+
+Antes había una ruta por conjunto: el parquet de ingreso podía quedar en un
+sitio, el de gasto en otro y las derivadas en un tercero. Ahora hay **una sola
+carpeta** y ahí va todo lo que Power BI lee.
+
+```json
+{ "carpeta": "C:\\Users\\...\\Documents\\MefCusco" }
+```
+
+La configuración vieja **se migra sola**: se toma la carpeta del primer parquet
+que exista, y si ninguno existe, la del que estuviera configurado. Nadie pierde
+lo que ya había elegido. Cubierto en `probar_config.py`.
+
+El botón de la interfaz pasa de elegir un archivo a elegir una carpeta, y dice
+`CARPETA` en las tres pestañas.
+
+### 25.3 Los insumos se buscan por su contenido
+
+Hay fuentes que no se descargan y llegan como archivo: la población del INEI y
+el volcado del Banco de Inversiones. En vez de pedir una ruta por cada una,
+**se buscan dentro de esa misma carpeta, por su esquema y no por su nombre**.
+El usuario deja el archivo ahí y la app lo encuentra, se llame como se llame.
+
+`hallar_poblacion()` se salta su propia salida para no comerse la cola.
+
+### 25.4 Lo que queda en la carpeta tras una corrida
+
+| Archivo | Filas | Qué es |
+|---|---:|---|
+| `cusco_ingresos.parquet` | — | MEF ingresos |
+| `cusco_gastos.parquet` | — | MEF gasto |
+| `banco_inversiones.parquet` | 54 915 | consulta pública del Banco |
+| `Dim_anio` / `Dim_provincia` / `Dim_distrito` | 18 / 13 / 116 | dimensiones |
+| `CUI_Coincidentes.parquet` | 17 895 | MEF ∩ Banco |
+| `ultimos proyectos.parquet` | 72 617 | canon por proyecto |
+| `panel_distrital.parquet` | 2 013 | estado de cada distrito |
+| `poblacion_distrital.parquet` | 2 320 | población corregida |
+
+> **Pendiente:** `consultar_banco` controlaba por error si se *usaba* el
+> archivo del Banco, no solo si se salía a preguntar. Con la consulta
+> desactivada se ignoraba un archivo que estaba ahí. Corregido: ahora decide
+> solo si se consulta.

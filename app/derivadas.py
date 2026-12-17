@@ -318,6 +318,67 @@ def cui_coincidentes(gasto, banco, destino, avisar=print):
     return _escribir(t, destino, avisar)
 
 
+# ------------------------------------------------------------------ poblacion
+def poblacion_distrital(origen, destino, avisar=print):
+    """Poblacion por distrito y anio, quedandose SOLO con las filas distritales.
+
+    Arregla un error que inflaba la poblacion de Cusco un 52 % en 2007 y un
+    60 % en 2017. La tabla que usaba el tablero tomaba, para los 8 distritos
+    que se llaman igual que su provincia (Cusco, Anta, Calca, Acomayo,
+    Espinar, Paruro, Paucartambo, Urubamba), la poblacion de la PROVINCIA
+    entera. El distrito de Cusco figuraba con 390.059 habitantes, mas que toda
+    su provincia.
+
+    El origen trae las dos cosas marcadas en una columna TIPO. Basta quedarse
+    con 'DISTRITO'. Ver PLAN.md 24.1.
+    """
+    import pyarrow as pa, pyarrow.parquet as pq, pyarrow.compute as pc
+    avisar = avisar or (lambda *_: None)
+    t = pq.read_table(origen)
+    faltan = [c for c in ("TIPO", "AÑO", "PROVINCIA", "DISTRITO", "POBLACIÓN")
+              if c not in t.column_names]
+    if faltan:
+        raise RuntimeError(
+            f"ABORTA: a {os.path.basename(origen)} le faltan las columnas "
+            f"{faltan}. Se esperaba la tabla de poblacion con TIPO "
+            f"('DISTRITO'/'PROVINCIA'), AÑO, PROVINCIA, DISTRITO y POBLACIÓN.")
+
+    antes = t.num_rows
+    t = t.filter(pc.equal(pc.utf8_upper(pc.cast(t["TIPO"], pa.string())), "DISTRITO"))
+    avisar(f"     {t.num_rows:,} filas distritales de {antes:,} "
+           f"({antes - t.num_rows:,} eran totales de provincia)")
+    if not t.num_rows:
+        raise RuntimeError("ABORTA: ninguna fila con TIPO='DISTRITO'.")
+
+    anios = pc.cast(t["AÑO"], pa.int64())
+    pobl = pc.cast(t["POBLACIÓN"], pa.float64())
+    cols = {"ANIO": anios,
+            "PROVINCIA": pc.cast(t["PROVINCIA"], pa.string()),
+            "DISTRITO": pc.cast(t["DISTRITO"], pa.string()),
+            "POBLACION": pobl}
+    if "UBIGEO" in t.column_names:
+        cols["UBIGEO"] = pc.cast(t["UBIGEO"], pa.string())
+    out = pa.table(cols).sort_by([("ANIO", "ascending"), ("PROVINCIA", "ascending"),
+                                  ("DISTRITO", "ascending")])
+
+    # control: el total por anio tiene que ser creible
+    a = out.group_by("ANIO").aggregate([("POBLACION", "sum")]).sort_by("ANIO")
+    pares = list(zip(a["ANIO"].to_pylist(), a["POBLACION_sum"].to_pylist()))
+    avisar(f"     Cusco: {pares[0][1]:,.0f} hab en {pares[0][0]} -> "
+           f"{pares[-1][1]:,.0f} en {pares[-1][0]}")
+    # el censo 2007 dio 1.171.403; una proyeccion razonable no se va al doble
+    primero = pares[0][1]
+    if primero > 1_600_000:
+        avisar(f"     AVISO: {primero:,.0f} habitantes en {pares[0][0]} es "
+               f"demasiado para Cusco (censo 2007: 1.171.403). Revisar si se "
+               f"colaron filas de provincia.")
+
+    out = out.replace_schema_metadata(_meta(
+        "poblacion por distrito y anio, solo filas TIPO='DISTRITO'; las de "
+        "PROVINCIA se descartan porque inflaban a los distritos homonimos"))
+    return _escribir(out, destino, avisar)
+
+
 # ------------------------------------------------------------- panel distrital
 # Solo gobiernos locales. Mezclar niveles rompe la comparacion: WANCHAQ
 # encabezaria con 746 millones, pero eso es el Gobierno Regional, que esta
@@ -411,6 +472,37 @@ def panel_distrital(gasto, destino, anios=None, avisar=print):
     return _escribir(t, destino, avisar)
 
 
+# ------------------------------------------------------- hallar los insumos
+# Hay fuentes que no se pueden descargar y llegan como archivo: la poblacion
+# del INEI y el volcado del Banco de Inversiones. En vez de pedir una ruta por
+# cada una, se buscan DENTRO de la carpeta de salida, por su contenido y no
+# por su nombre: el usuario deja el archivo ahi y listo.
+COLS_POBLACION = {"TIPO", "AÑO", "PROVINCIA", "DISTRITO", "POBLACIÓN"}
+
+
+def _buscar(carpeta, requiere, excluir=()):
+    """Primer .parquet de la carpeta cuyo esquema tenga esas columnas."""
+    import pyarrow.parquet as pq
+    if not carpeta or not os.path.isdir(carpeta):
+        return None
+    for nombre in sorted(os.listdir(carpeta)):
+        if not nombre.endswith(".parquet") or nombre in excluir:
+            continue
+        try:
+            cols = set(pq.read_schema(os.path.join(carpeta, nombre)).names)
+        except Exception:
+            continue
+        if requiere <= cols:
+            return os.path.join(carpeta, nombre)
+    return None
+
+
+def hallar_poblacion(carpeta):
+    """El archivo de poblacion del INEI que haya en la carpeta, si hay."""
+    return _buscar(carpeta, COLS_POBLACION,
+                   excluir={"poblacion_distrital.parquet"})
+
+
 # ------------------------------------------------------------------ el flujo
 # Solo tablas que ALIMENTAN un visual del tablero. Las huerfanas no se generan.
 # El numero es cuantas referencias tiene en los 105 visuales.
@@ -422,11 +514,12 @@ TABLAS = [
     ("CUI_Coincidentes",          8, "MEF + Banco de Inversiones"),
     ("ultimos proyectos",         3, "MEF + Banco de Inversiones"),
     ("panel_distrital",           0, "MEF (reemplaza al indice RENAMU)"),
+    ("poblacion_distrital",       1, "INEI (archivo local)"),
 ]
 
 
 def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
-           cancelado=None, progreso=None, consultar_banco=True):
+           cancelado=None, progreso=None, consultar_banco=True, poblacion=None):
     """Regenera las tablas derivadas. No descarga nada.
 
     Lee los dos parquet que ya produjo la app y escribe al lado del de gasto,
@@ -447,8 +540,14 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
     # El Banco de Inversiones va PRIMERO porque las dos ultimas tablas lo
     # consumen. La primera vez son ~20.000 consultas, cerca de hora y media;
     # despues solo los CUI nuevos del mes.
-    if consultar_banco and not banco:
+    # consultar_banco decide si se SALE A PREGUNTAR, no si se usa el archivo.
+    # Si ya esta en la carpeta de corridas anteriores, se usa igual.
+    if not banco:
         banco = ruta("banco_inversiones")
+    if poblacion is None:
+        poblacion = hallar_poblacion(carpeta)
+        if poblacion:
+            avisar(f"     poblacion del INEI: {os.path.basename(poblacion)}")
 
     def traer_banco():
         import banco as bi
@@ -483,6 +582,11 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
         ("panel_distrital",  lambda: panel_distrital(gasto,
                                                      ruta("panel_distrital"),
                                                      avisar=avisar)),
+        ("poblacion_distrital", lambda: (
+            poblacion_distrital(poblacion, ruta("poblacion_distrital"),
+                                avisar=avisar)
+            if poblacion and os.path.exists(poblacion) else
+            avisar("     se omite: falta el archivo de poblacion del INEI."))),
     ]
     for i, (nombre, hacer) in enumerate(trabajos, 1):
         revisar(cancelado)

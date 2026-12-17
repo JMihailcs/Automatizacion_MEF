@@ -34,17 +34,34 @@ CONFIG = rutas.ruta_config()
 
 # ------------------------------------------------------------- configuracion
 def leer_config():
+    """La configuracion, con la carpeta de salida ya resuelta.
+
+    Hay UNA carpeta y todas las tablas van ahi. Antes habia una ruta por
+    archivo, lo que dejaba el parquet de ingreso en un sitio y el de gasto en
+    otro, y las derivadas en un tercero. Con una sola carpeta, lo que Power BI
+    tiene que leer esta todo junto.
+    """
     try:
         with open(CONFIG, encoding="utf-8") as f:
             cfg = json.load(f)
     except (OSError, ValueError):
         cfg = {}
-    # antes habia una sola ruta; ahora hay una por conjunto
-    if isinstance(cfg.get("parquet"), str):
-        cfg["parquet"] = {"ingreso": cfg["parquet"]}
-    destinos = cfg.setdefault("parquet", {})
-    for c in conjuntos.TODOS.values():
-        destinos.setdefault(c.clave, rutas.parquet_por_defecto(c.parquet))
+
+    # --- migracion desde las versiones con una ruta por archivo -----------
+    if not cfg.get("carpeta"):
+        viejo = cfg.get("parquet")
+        if isinstance(viejo, str):
+            viejo = {"ingreso": viejo}
+        if isinstance(viejo, dict) and viejo:
+            # se toma la carpeta del primero que exista; si no, la del gasto
+            rutas_previas = [viejo.get(c.clave) for c in conjuntos.TODOS.values()]
+            elegida = next((r for r in rutas_previas if r and os.path.exists(r)),
+                           next((r for r in rutas_previas if r), None))
+            if elegida:
+                cfg["carpeta"] = os.path.dirname(os.path.abspath(elegida))
+    if not cfg.get("carpeta"):
+        cfg["carpeta"] = os.path.dirname(rutas.parquet_por_defecto())
+    cfg.pop("parquet", None)        # ya no se usa
     return cfg
 
 
@@ -54,14 +71,21 @@ def guardar_config(cfg):
         json.dump(cfg, f, ensure_ascii=False, indent=2)
 
 
-def ruta_parquet(clave):
-    return leer_config()["parquet"][clave]
+def carpeta_salida(cfg=None):
+    """La unica carpeta donde van todas las tablas."""
+    return (cfg or leer_config())["carpeta"]
 
 
-def guardar_parquet(clave, ruta):
+def guardar_carpeta(ruta):
     cfg = leer_config()
-    cfg["parquet"][clave] = ruta
+    cfg["carpeta"] = os.path.normpath(ruta)
     guardar_config(cfg)
+    return cfg["carpeta"]
+
+
+def ruta_parquet(clave, cfg=None):
+    """Donde va el parquet de ese conjunto: carpeta + su nombre de siempre."""
+    return os.path.join(carpeta_salida(cfg), conjuntos.TODOS[clave].parquet)
 
 
 # ------------------------------------------------------------- diccionario

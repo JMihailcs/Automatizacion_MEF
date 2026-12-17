@@ -64,6 +64,7 @@ jobs:
           python pruebas/probar_actualizacion.py
           python pruebas/probar_cache.py
           python pruebas/probar_derivadas.py
+          python pruebas/probar_config.py
 
       # Lo que mas duele en este proyecto es que falte un modulo que se
       # importa tarde: compila, instala, y revienta al apretar el boton.

@@ -31,12 +31,14 @@ from stepper import Stepper
 # escribe, en orden. Ver derivadas.TABLAS.
 CLAVE_DERIVADAS = "derivadas"
 PASOS_DERIVADAS = [
-    ("BANCO INV.",   "consulta pública, por CUI"),
-    ("Dim_anio",     "los años con dato"),
-    ("Dim_provincia", "las 13 provincias"),
-    ("Dim_distrito",  "los 116 distritos"),
-    ("CUI_Coincid.",  "MEF ∩ Banco de Inv."),
-    ("Proyectos",     "canon por proyecto"),
+    ("BANCO INV.",  "consulta pública"),
+    ("Dim_anio",    "años con dato"),
+    ("Dim_prov.",   "13 provincias"),
+    ("Dim_distr.",  "116 distritos"),
+    ("CUI_Coinc.",  "MEF ∩ Banco"),
+    ("Proyectos",   "canon por CUI"),
+    ("Panel",       "estado del distrito"),
+    ("Población",   "INEI, distrital"),
 ]
 
 
@@ -603,12 +605,9 @@ class Ventana(QWidget):
         self.stepper.reiniciar()
         self.barra.hide()
         self.log.clear()
-        carpeta = os.path.dirname(os.path.abspath(
-            self.cfg["parquet"]["gasto"]))
-        self.lbl_ruta.setText(self._corta(carpeta))
-        self.lbl_ruta.setToolTip(carpeta)
-        self.btn_ruta.setText("BANCO DE INV.")
-        self.lbl_destino.setText("CARPETA DONDE SE ESCRIBEN")
+        self._mostrar_destino()
+        self.btn_ruta.setText("CARPETA")
+        self.lbl_destino.setText("CARPETA DE TODAS LAS TABLAS")
         self.escribir("Regenera las tablas de apoyo que el tablero calcula a "
                       "partir de ingreso y gasto.")
         self.escribir("")
@@ -620,7 +619,7 @@ class Ventana(QWidget):
 
     def _aplicar_conjunto(self):
         c = self.conjunto
-        self.btn_ruta.setText("CAMBIAR")
+        self.btn_ruta.setText("CARPETA")
         self.lbl_destino.setText("ARCHIVO QUE LEE POWER BI")
         self.periodo.setVisible(True)
         self.lbl_periodo.setVisible(True)
@@ -644,9 +643,7 @@ class Ventana(QWidget):
         self.stepper.reiniciar()
         self.barra.hide()
         self.log.clear()
-        r = self.cfg["parquet"][c.clave]
-        self.lbl_ruta.setText(self._corta(r))
-        self.lbl_ruta.setToolTip(r)
+        self._mostrar_destino()
 
     def _titular(self):
         w = QWidget()
@@ -842,38 +839,28 @@ class Ventana(QWidget):
         self.log.appendPlainText(texto.rstrip("\n"))
 
     def elegir_ruta(self):
-        if self.conjunto is None:
-            return self._elegir_banco()
-        actual = self.cfg["parquet"][self.conjunto.clave]
-        ruta, _ = QFileDialog.getSaveFileName(
-            self, "¿Dónde va el .parquet que lee Power BI?", actual,
-            "Parquet (*.parquet);;Todos los archivos (*)")
-        if ruta:
-            self.cfg["parquet"][self.conjunto.clave] = os.path.normpath(ruta)
-            flujo.guardar_config(self.cfg)
-            r = self.cfg["parquet"][self.conjunto.clave]
-            self.lbl_ruta.setText(self._corta(r))
-            self.lbl_ruta.setToolTip(r)
-
-    def _elegir_banco(self):
-        """El parquet del Banco de Inversiones, que no se puede descargar.
-
-        Sin el, CUI_Coincidentes no sale y 'ultimos proyectos' queda con sus
-        7 columnas registrales vacias. Las otras 13 salen igual del MEF.
-        """
-        actual = self.cfg.get("banco_inversiones") or ""
-        ruta, _ = QFileDialog.getOpenFileName(
-            self, "Parquet del Banco de Inversiones (con la columna CUI)",
-            actual, "Parquet (*.parquet);;Todos los archivos (*)")
+        """Una sola carpeta para todo lo que Power BI lee."""
+        ruta = QFileDialog.getExistingDirectory(
+            self, "Carpeta donde van todas las tablas",
+            flujo.carpeta_salida(self.cfg))
         if not ruta:
             return
-        self.cfg["banco_inversiones"] = os.path.normpath(ruta)
-        flujo.guardar_config(self.cfg)
-        self.escribir(f"Banco de Inversiones: {self.cfg['banco_inversiones']}")
+        self.cfg["carpeta"] = flujo.guardar_carpeta(ruta)
+        self._mostrar_destino()
+        self.escribir(f"Carpeta de salida: {self.cfg['carpeta']}")
+
+    def _mostrar_destino(self):
+        """El pie que dice adonde van las cosas, segun la pestana."""
+        if self.conjunto is None:
+            r = flujo.carpeta_salida(self.cfg)
+        else:
+            r = flujo.ruta_parquet(self.conjunto.clave, self.cfg)
+        self.lbl_ruta.setText(self._corta(r))
+        self.lbl_ruta.setToolTip(r)
 
     def abrir_carpeta(self):
         clave = self.conjunto.clave if self.conjunto else "gasto"
-        carpeta = os.path.dirname(self.cfg["parquet"][clave]) or RAIZ
+        carpeta = flujo.carpeta_salida(self.cfg) or RAIZ
         if not os.path.isdir(carpeta):
             QMessageBox.information(self, "Carpeta", f"Todavía no existe:\n{carpeta}")
             return
@@ -900,8 +887,8 @@ class Ventana(QWidget):
         self.lbl_estado.setStyleSheet(f"color:{tema.AZUL};")
 
         if self.conjunto is None:
-            ing = self.cfg["parquet"]["ingreso"]
-            gas = self.cfg["parquet"]["gasto"]
+            ing = flujo.ruta_parquet("ingreso", self.cfg)
+            gas = flujo.ruta_parquet("gasto", self.cfg)
             faltan = [n for n, r in (("ingreso", ing), ("gasto", gas))
                       if not os.path.exists(r)]
             if faltan:
@@ -910,11 +897,10 @@ class Ventana(QWidget):
                           "derivadas se calculan a partir de sus parquet.")
                 return
             self.trabajador = TrabajadorDerivadas(
-                ing, gas, os.path.dirname(os.path.abspath(gas)),
-                self.cfg.get("banco_inversiones"), self)
+                ing, gas, flujo.carpeta_salida(self.cfg), None, self)
             self.trabajador.progreso.connect(self._avance_banco)
         else:
-            self.trabajador = Trabajador(self.cfg["parquet"][self.conjunto.clave],
+            self.trabajador = Trabajador(flujo.ruta_parquet(self.conjunto.clave, self.cfg),
                                          self.conjunto, self._anios_elegidos(), self)
         self.trabajador.log.connect(self.escribir)
         self.trabajador.paso.connect(self._marcar_paso)
