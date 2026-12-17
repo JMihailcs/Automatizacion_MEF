@@ -27,6 +27,29 @@ equivalente para gasto, tratar sus cifras como preliminares.
 
 DEPTO_CUSCO = "08"
 
+# --- Canon gasifero -------------------------------------------------------
+# Recuperado de los parquet del tablero el 2026-12-17, no documentado en
+# ninguna parte. Reproduce la tabla 'ultimos proyectos' en 56.550 de 56.550
+# claves (anio, proyecto) sin una sola diferencia. Ver PLAN.md seccion 14.1.
+#
+# OJO: TIPO_RECURSO solo significa algo JUNTO A su RUBRO. El '7' es CANON
+# GASIFERO bajo el rubro 18, pero SEGURO INTEGRAL DE SALUD bajo otro. Hay que
+# filtrar por los dos a la vez, nunca por el codigo suelto.
+RUBRO_CANON = 18                              # CANON Y SOBRECANON, REGALIAS...
+TIPO_RECURSO_GASIFERO = ("7", "8", "M", "N")  # los cuatro que nombran GASIFERO
+
+# En PRODUCTO_PROYECTO, los codigos que empiezan en 2 son proyectos de
+# inversion; los que empiezan en 1 o 3 son productos y acciones comunes.
+PREFIJO_PROYECTO = "2"
+
+
+def es_canon_gasifero(rubro, tipo_recurso):
+    """True si la fila corresponde a canon gasifero.
+
+    `rubro` puede venir como texto o entero segun quien haya leido el CSV.
+    """
+    return int(rubro) == RUBRO_CANON and tipo_recurso in TIPO_RECURSO_GASIFERO
+
 # El MEF publica desde 2009. Verificado el 2026-12-07: el esquema es IDENTICO
 # en los 18 anios, tanto en ingreso (36 columnas) como en gasto (63).
 ANIO_INICIAL = 2009

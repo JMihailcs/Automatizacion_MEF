@@ -830,3 +830,155 @@ El diagnóstico `diagnostico/d9_red.py` reconoce este caso y lo nombra.
 4. **La descarga sobrevive a los cortes de red y al cierre del programa.** Lo
    bajado queda en disco con su ETag en un `.meta.json` al lado; al volver a
    presionar el botón reanuda desde ahí. Solo se pierde si el MEF republica.
+
+---
+
+## 14. Lo que enseñaron los parquet del tablero
+
+El 17-12-2026 recibí las 49 tablas que alimentan hoy al tablero, en
+`~/Downloads/bases completas parquet`. Son el estado real, no una suposición.
+Lo que sigue está **medido sobre esos archivos**, no deducido.
+
+### 14.1 La definición de «canon gasífero», recuperada del dato
+
+Nunca estuvo escrita en ningún lado. Se recuperó probando filtros contra la
+tabla `ultimos proyectos` hasta que cuadrara, y cuadra exacto:
+
+```
+RUBRO = 18                              (CANON Y SOBRECANON, REGALIAS, RENTA DE ADUANAS...)
+TIPO_RECURSO IN ('7','8','M','N')       (los cuatro que nombran CANON GASIFERO)
+PRODUCTO_PROYECTO LIKE '2%'             (solo proyectos de inversion, no productos)
+```
+
+Agrupando por `(ANO_EJE, PRODUCTO_PROYECTO)` y sumando `MONTO_DEVENGADO`,
+reproduce `MONTO_TOTAL` en **56.550 de 56.550 claves, sin una sola diferencia**.
+Los filtros vecinos no: `RUBRO=18` solo llega al 53,1 %, y sin filtro al 48,5 %.
+
+Los cuatro `TIPO_RECURSO` bajo el rubro 18, con su devengado 2009-2026:
+
+| Código | Nombre | Devengado |
+|---|---|---|
+| `N` | SUB CUENTA - CANON GASIFERO, REGALIAS | 24 658 458 159 |
+| `M` | SUB CUENTA - CANON GASIFERO, RENTA | 9 626 374 807 |
+| `8` | CANON GASIFERO, REGALIAS | 364 095 642 |
+| `7` | CANON GASIFERO | 171 274 983 |
+
+> **Cuidado con el código suelto.** `TIPO_RECURSO` solo significa algo junto a
+> su `RUBRO`: el `7` es CANON GASIFERO bajo el rubro 18, pero SEGURO INTEGRAL
+> DE SALUD bajo otro. Hay que filtrar por los dos, siempre.
+
+> En ingreso aparece además una fila con `RUBRO=18`, `TIPO_RECURSO='8'` y
+> nombre `SUBCUENTA - OTROS R.D.R` (3,4 millones sobre 49,9 mil millones).
+> Es una etiqueta mal puesta en la fuente del MEF. Despreciable en monto, pero
+> significa que el filtro por código no es perfectamente limpio.
+
+### 14.2 `ESTADO_EJECUCION` no necesita al Banco de Inversiones
+
+Era la duda que quedaba abierta. La columna es **derivada, no consultada**:
+
+```
+ESTADO_EJECUCION = 'CON EJECUCIÓN'  si MONTO_TOTAL > 0
+                   'SIN EJECUCIÓN'  en caso contrario
+```
+
+65 297 filas con devengado positivo, 3 732 con cero o negativo, **cero
+excepciones**. El criterio es financiero, no registral: «sin ejecución»
+significa que el proyecto no devengó nada ese año, no que el portal lo declare
+paralizado. El indicador de proyectos sin ejecución es reproducible solo con
+datos del MEF.
+
+Las 8 filas con `MONTO_TOTAL` negativo son anulaciones, y caen del lado
+«SIN EJECUCIÓN» por el `> 0`.
+
+### 14.3 Columnas muertas que hay que dejar de arrastrar
+
+- **`PIM_TOTAL` vale 0 en las 69 029 filas** de `ultimos proyectos`. La columna
+  existe y no tiene un solo dato.
+- **`FASE_EJECUCION` es nula en las 69 029 filas.**
+- `SITUACION` es nula en 19 136 (27 %) y `ESTADO` en 14.
+
+### 14.4 El `'8'` contra el `'08'`
+
+`Gastos_Cusco_Consolidado` trae `DEPARTAMENTO_EJECUTORA = '8'` en 17 de los 18
+años, y `'08'` solo en 2012.
+
+No es culpa del MEF. Se verificó contra el CSV crudo (`2024-Gasto-Mensual.csv`,
+primeras filas): el MEF escribe `"01"`, `"08"`, con cero. El `'8'` lo produjo
+el cargador de pandas de quien armó esos parquet, que leyó la columna como
+entero y perdió el cero; 2012 se salvó porque algo en ese año forzó el tipo
+texto.
+
+**Nuestro filtro (`== '08'` sobre texto) es el correcto.** Pero el parquet nuevo
+traerá `'08'` donde el viejo traía `'8'`, así que cualquier relación o filtro
+del Power BI que dependa de ese código hay que revisarlo al conectar.
+
+### 14.5 Empleo formal: la fuente no es la que yo había medido
+
+La tabla `ultimo empleo formal` tiene **4 375 538 filas y 19 columnas**, ya
+filtrada a Cusco (`DEPARTAMENTO` tiene un único valor), de **enero 2020 a
+febrero 2025** (62 meses seguidos, sin huecos), procesada el 2026-07-22.
+
+Los ZIP de datos abiertos del MTPE que yo había medido traen **14 columnas** y
+no incluyen `TIPO_CONTRATO` ni separan `UUID_TRABAJADOR` de `UUID_EMPRESA`.
+Esta tabla sí: `TIPO_CONTRATO` tiene 18 valores y está poblada en todos los
+años (solo 0,6-1,3 % «NO DETERMINADO»). **La fuente real son los `.dta` de
+STATA**, que publican el esquema completo — confirmado por el equipo, que usa
+STATA para varias fuentes.
+
+La métrica del tablero está verificada:
+
+```
+Total_Empleos = DISTINCTCOUNT(UUID_TRABAJADOR) por mes
+```
+
+Coincide en **62 de 62 meses**. No es el conteo de filas: hay 4 338 381 pares
+(mes, trabajador) distintos contra 4 375 538 filas, o sea 37 157 casos de una
+persona con dos empleadores el mismo mes. Contar filas infla el empleo un 0,6 %.
+
+En total: 229 898 trabajadores distintos y 20 590 empresas distintas.
+
+### 14.6 Una inconsistencia de fondo en el scatter
+
+`Scatter_MesAnio.Total_Devengado` es el devengado **de todos los rubros**, no
+el del canon gasífero. Verificado: coincide 62/62 contra el gasto completo, y
+0/62 contra el gasto filtrado a canon.
+
+Enero 2020, por ejemplo: el scatter dice 202 256 931; el canon gasífero de ese
+mes fue 19 638 600. Un orden de magnitud de diferencia.
+
+> O sea que el gráfico rotulado como correlación entre canon y empleo está
+> correlacionando **el gasto público total de Cusco** con el empleo formal. Hay
+> que decidir si se corrige el dato o se corrige el rótulo. No es un error de
+> cálculo, es un desajuste entre lo que mide y lo que dice que mide.
+
+`Tabla_Devengado_Año` tampoco cuadra con ninguno de los tres filtros probados
+(todo, rubro 18, canon gasífero). Queda sin reconciliar.
+
+### 14.7 Las fuentes que faltaban, ya medidas
+
+**`RENAMU municipios karol`** — 2 000 filas, 2009-2026 (18 años), 121 distritos
+de las 13 provincias. La columna es `indice de transparencia`, entero con 43
+valores distintos: **es un índice construido por el equipo**, no una variable
+cruda del RENAMU. La grilla está incompleta (121 × 18 = 2 178 contra 2 000
+filas). Ya no hace falta resolver el catálogo de encuestas del INEI para
+replicarla; hace falta saber **cómo se calcula el índice**.
+
+**`Poblacion_INEI_2007_2026`** — 2 320 filas = 116 distritos × 20 años, grilla
+completa, sin nulos. Los distritos creados después de 2007 figuran con
+población 0 en los años previos (p. ej. CIELO PUNCO en La Convención).
+
+**`Gastos_Cusco_Consolidado`** — 10 756 716 filas × 63 columnas, 2009-2026.
+Mismo esquema que produce nuestro pipeline. Es la referencia contra la cual
+verificar el parquet de gasto sin bajar los 135 GB.
+
+**`Ingresos_Cusco_Consolidado`** — 1 037 149 filas × 36 columnas, 2009-2026.
+
+### 14.8 Qué cambia esto en el plan
+
+1. El conjunto del MTPE apunta a los `.dta` de STATA, no a los ZIP/txt.
+2. `ESTADO_EJECUCION` sale de nuestro propio gasto: el Banco de Inversiones
+   queda definitivamente fuera de la cadena.
+3. Hay una constante nueva y verificada que debe vivir en el código:
+   el filtro de canon gasífero de §14.1.
+4. De las 49 tablas, la mayoría son derivadas de ingreso/gasto/empleo/población.
+   El trabajo que queda no es conseguir más fuentes, es reproducir los cálculos.
