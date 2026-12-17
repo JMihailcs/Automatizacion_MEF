@@ -1327,3 +1327,50 @@ Son ~20 000 consultas, cerca de hora y media la primera vez. Por eso:
 
 Quedó como el paso 1 de la pestaña de derivadas, antes de las dos tablas que
 lo consumen, con el anillo de progreso contando CUI en vez de bytes.
+
+---
+
+## 20. v1.3.0
+
+Publicada el 17-12-2026. Lo que entra: la pestaña de tablas derivadas (§18),
+el Banco de Inversiones automatizado (§19), el caché al lado del parquet (§15)
+y el gráfico de área.
+
+### 20.1 Un fallo que el empaquetado habría dejado pasar
+
+El `.spec` de PyInstaller lista a mano los módulos propios, y **no tenía
+`banco`, `cancelar`, `derivadas` ni `grafico`**.
+
+`derivadas` y `banco` se importan **tarde**, dentro de una función, para que la
+ventana pueda abrir aunque falte pyarrow. PyInstaller no los ve. O sea que el
+instalador habría salido bien, la app habría abierto bien, y habría reventado
+**al apretar el botón de la pestaña nueva**: el peor momento para enterarse,
+porque ya está instalada en la máquina de otro.
+
+No se arregló solo la lista. El flujo de compilación ahora **falla** si algún
+módulo de `app/` no está en `MIOS`:
+
+```powershell
+$falta = $enApp | Where-Object { $spec -notmatch ('"' + $_ + '"') }
+if ($falta) { throw "estos modulos de app/ no estan en MIOS del .spec: ..." }
+```
+
+Comprobado contra el `.spec` anterior: habría marcado los cuatro.
+
+### 20.2 Las notas de versión se leen dentro de la app
+
+`actualizar.py` muestra el `body` de la release en ACTUALIZACIONES. Hasta
+ahora ese cuerpo eran los mensajes de commit autogenerados, que están escritos
+para quien toca el código, no para quien usa el programa.
+
+Ahora salen de `NOVEDADES.md`, con una sección por versión. El flujo extrae la
+sección que corresponde y le pega abajo el tamaño y el SHA256 del instalador.
+`generate_release_notes` quedó en `false`.
+
+### 20.3 Lo que la compilación comprueba ahora
+
+1. que el tag coincida con `VERSION`
+2. las **cuatro** pruebas (antes dos)
+3. que no falte ningún módulo en el `.spec`
+4. que se genere el `.exe`
+5. que Inno Setup produzca el instalador
