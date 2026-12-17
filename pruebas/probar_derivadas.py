@@ -97,6 +97,36 @@ def main():
         vacio = banco._fila("2001621", None)
         ok(vacio["ESTADO"] == "NO REGISTRADO" and vacio["SITUACION"] is None,
            "un CUI que el Banco no tiene queda como NO REGISTRADO")
+        # --- panel distrital ------------------------------------------------
+        g2 = pa.table({
+            "ANO_EJE": [2025]*6, "MES_EJE": [1, 12, 12, 3, 1, 1],
+            "PROVINCIA_EJECUTORA_NOMBRE": ["CUSCO"]*6,
+            "DISTRITO_EJECUTORA_NOMBRE": ["CUSCO"]*5 + ["OTRO"],
+            "NIVEL_GOBIERNO": ["M"]*5 + ["R"],      # el regional NO entra
+            "MONTO_PIM": [1000.0, 0.0, 0.0, 0.0, 0.0, 9999.0],
+            "MONTO_DEVENGADO": [0.0, 300.0, 100.0, 100.0, 0.0, 9999.0],
+            "RUBRO": [18]*5 + [18],
+            "TIPO_RECURSO": ["0", "N", "H", "N", "N", "N"],
+            "PRODUCTO_PROYECTO": ["3000", "2001", "2002", "2001", "2003", "2009"],
+        })
+        gp = os.path.join(tmp, "g2.parquet")
+        pq.write_table(g2, gp)
+        pp = os.path.join(tmp, "panel.parquet")
+        t = derivadas.panel_distrital(gp, pp, avisar=lambda *_: None)
+        ok(t.num_rows == 1 and t["DISTRITO"][0].as_py() == "CUSCO",
+           "deja fuera los niveles que no son gobierno local")
+        r = t.to_pylist()[0]
+        ok(r["PIM"] == 1000.0 and r["DEVENGADO"] == 500.0,
+           "suma el PIM del rubro completo y todo el devengado")
+        ok(r["PCT_EJECUTADO"] == 50.0, "la tasa es devengado sobre PIM del rubro")
+        ok(r["DEVENGADO_GASIFERO"] == 400.0,
+           "el gasifero va aparte: no cuenta el canon minero")
+        ok(r["PCT_DICIEMBRE"] == 80.0, "concentracion en diciembre: 400 de 500")
+        ok(r["PROYECTOS"] == 3 and r["PROYECTOS_SIN_EJECUCION"] == 1,
+           "cuenta proyectos unicos; el 2003 no devengo nada")
+        ok(abs(r["PCT_SIN_EJECUCION"] - 33.33) < 0.01,
+           "y el porcentaje sin ejecucion sale de ahi")
+
         ok(set(banco.COLUMNAS) == {"CUI", "ESTADO", "NOMBRE", "TIPO_FORMATO",
                                    "SITUACION", "COSTO_VIABLE",
                                    "COSTO_ACTUALIZADO", "FASE_EJECUCION",

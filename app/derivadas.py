@@ -8,6 +8,7 @@ definicion viva en el codigo y no en la memoria de quien las hizo.
   python app/derivadas.py scatter   --gasto G.parquet --empleo E.parquet
   python app/derivadas.py devengado --gasto G.parquet [--extra viejos.json]
   python app/derivadas.py todas     --ingreso I.parquet --gasto G.parquet [--banco B.parquet]
+  python app/derivadas.py panel     --gasto G.parquet
 
 Reglas medidas, no supuestas (ver PLAN.md seccion 14).
 """
@@ -317,6 +318,99 @@ def cui_coincidentes(gasto, banco, destino, avisar=print):
     return _escribir(t, destino, avisar)
 
 
+# ------------------------------------------------------------- panel distrital
+# Solo gobiernos locales. Mezclar niveles rompe la comparacion: WANCHAQ
+# encabezaria con 746 millones, pero eso es el Gobierno Regional, que esta
+# registrado ahi. Ver PLAN.md 22.5.
+NIVEL_LOCAL = "M"
+
+
+def panel_distrital(gasto, destino, anios=None, avisar=print):
+    """Una fila por distrito y anio: cuanto recibio y que hizo con el.
+
+    Misma granularidad que la tabla del RENAMU, asi que entra en los mismos
+    visuales sin tocar relaciones ni segmentadores.
+
+    OJO con la tasa de ejecucion. El PIM del canon se registra SIN desagregar
+    (TIPO_RECURSO '0', "CANON") y la ejecucion SI se desagrega por subcuenta.
+    O sea que no existe un "% de ejecucion del canon gasifero": dividiria un
+    devengado real entre un PIM de cero. Por eso PIM y PCT_EJECUTADO son de
+    TODO el rubro 18, y el gasifero va aparte en DEVENGADO_GASIFERO.
+    Ver PLAN.md 22.1.
+    """
+    import pyarrow as pa, pyarrow.parquet as pq, pyarrow.compute as pc
+    import collections
+    avisar = avisar or (lambda *_: None)
+
+    g = pq.read_table(gasto, columns=[
+        "ANO_EJE", "MES_EJE", "PROVINCIA_EJECUTORA_NOMBRE",
+        "DISTRITO_EJECUTORA_NOMBRE", "NIVEL_GOBIERNO", "MONTO_PIM",
+        "MONTO_DEVENGADO", "RUBRO", "TIPO_RECURSO", "PRODUCTO_PROYECTO"])
+    g = g.filter(pc.and_(pc.equal(pc.cast(g["RUBRO"], pa.int64()), conjuntos.RUBRO_CANON),
+                         pc.equal(g["NIVEL_GOBIERNO"], NIVEL_LOCAL)))
+    if anios:
+        g = g.filter(pc.is_in(g["ANO_EJE"], value_set=pa.array(list(anios))))
+    avisar(f"     canon de gobiernos locales: {g.num_rows:,} filas")
+
+    gasif = set(conjuntos.TIPO_RECURSO_GASIFERO)
+    acc = collections.defaultdict(
+        lambda: {"pim": 0.0, "dev": 0.0, "dic": 0.0, "gas": 0.0,
+                 "prov": "", "proy": set(), "con": set()})
+    for anio, mes, prov, dist, pim, dev, tipo, cui in zip(
+            g["ANO_EJE"].to_pylist(), g["MES_EJE"].to_pylist(),
+            g["PROVINCIA_EJECUTORA_NOMBRE"].to_pylist(),
+            g["DISTRITO_EJECUTORA_NOMBRE"].to_pylist(),
+            g["MONTO_PIM"].to_pylist(), g["MONTO_DEVENGADO"].to_pylist(),
+            g["TIPO_RECURSO"].to_pylist(), g["PRODUCTO_PROYECTO"].to_pylist()):
+        if not dist:
+            continue
+        x = acc[(int(anio), dist)]
+        x["prov"] = prov or x["prov"]
+        x["pim"] += pim or 0.0
+        d = dev or 0.0
+        x["dev"] += d
+        if mes == 12:
+            x["dic"] += d
+        if tipo in gasif:
+            x["gas"] += d
+        if cui and cui.startswith(conjuntos.PREFIJO_PROYECTO):
+            x["proy"].add(cui)
+            if d > 0:
+                x["con"].add(cui)
+
+    filas = []
+    for (anio, dist), x in sorted(acc.items()):
+        n = len(x["proy"])
+        sin = n - len(x["con"])
+        filas.append({
+            "ANIO": anio, "PROVINCIA": x["prov"], "DISTRITO": dist,
+            "PIM": x["pim"], "DEVENGADO": x["dev"],
+            "PCT_EJECUTADO": round(100 * x["dev"] / x["pim"], 2) if x["pim"] > 0 else None,
+            "DEVENGADO_GASIFERO": x["gas"],
+            "DEVENGADO_DICIEMBRE": x["dic"],
+            # un anio parejo pondria 8,3 % en diciembre (1/12)
+            "PCT_DICIEMBRE": round(100 * x["dic"] / x["dev"], 2) if x["dev"] > 0 else None,
+            "PROYECTOS": n, "PROYECTOS_SIN_EJECUCION": sin,
+            "PCT_SIN_EJECUCION": round(100 * sin / n, 2) if n else None,
+        })
+
+    tipos = {"ANIO": pa.int64(), "PROVINCIA": pa.string(), "DISTRITO": pa.string(),
+             "PIM": pa.float64(), "DEVENGADO": pa.float64(),
+             "PCT_EJECUTADO": pa.float64(), "DEVENGADO_GASIFERO": pa.float64(),
+             "DEVENGADO_DICIEMBRE": pa.float64(), "PCT_DICIEMBRE": pa.float64(),
+             "PROYECTOS": pa.int64(), "PROYECTOS_SIN_EJECUCION": pa.int64(),
+             "PCT_SIN_EJECUCION": pa.float64()}
+    t = pa.table({c: pa.array([f[c] for f in filas], tp) for c, tp in tipos.items()})
+    t = t.replace_schema_metadata(_meta(
+        "una fila por distrito y anio: canon recibido y ejecutado, solo "
+        "gobiernos locales. PIM y PCT_EJECUTADO son del rubro 18 completo "
+        "porque el presupuesto del canon no se desagrega por subcuenta."))
+    d = len({f["DISTRITO"] for f in filas})
+    avisar(f"     {len(filas):,} filas: {d} distritos x "
+           f"{len({f['ANIO'] for f in filas})} anio(s)")
+    return _escribir(t, destino, avisar)
+
+
 # ------------------------------------------------------------------ el flujo
 # Solo tablas que ALIMENTAN un visual del tablero. Las huerfanas no se generan.
 # El numero es cuantas referencias tiene en los 105 visuales.
@@ -327,6 +421,7 @@ TABLAS = [
     ("Dim_distrito",             16, "MEF"),
     ("CUI_Coincidentes",          8, "MEF + Banco de Inversiones"),
     ("ultimos proyectos",         3, "MEF + Banco de Inversiones"),
+    ("panel_distrital",           0, "MEF (reemplaza al indice RENAMU)"),
 ]
 
 
@@ -385,6 +480,9 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
         ("ultimos proyectos", lambda: ultimos_proyectos(gasto,
                                                         ruta("ultimos proyectos"),
                                                         banco=banco, avisar=avisar)),
+        ("panel_distrital",  lambda: panel_distrital(gasto,
+                                                     ruta("panel_distrital"),
+                                                     avisar=avisar)),
     ]
     for i, (nombre, hacer) in enumerate(trabajos, 1):
         revisar(cancelado)
@@ -427,6 +525,13 @@ def _cli():
             print("faltan --ingreso y --gasto", file=sys.stderr)
             return 2
         correr(ing, gas, opcion("--carpeta"), opcion("--banco"))
+        return 0
+    if args[0] == "panel":
+        gas = opcion("--gasto")
+        if not gas:
+            print("falta --gasto", file=sys.stderr)
+            return 2
+        panel_distrital(gas, opcion("--destino", "panel_distrital.parquet"))
         return 0
     if args[0] == "devengado":
         gasto = opcion("--gasto")
