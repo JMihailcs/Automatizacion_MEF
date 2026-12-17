@@ -1374,3 +1374,68 @@ sección que corresponde y le pega abajo el tamaño y el SHA256 del instalador.
 3. que no falte ningún módulo en el `.spec`
 4. que se genere el `.exe`
 5. que Inno Setup produzca el instalador
+
+---
+
+## 21. El índice RENAMU: la pregunta cambió
+
+Se venía diciendo «falta la fórmula del índice de transparencia». Al medirlo,
+la pregunta resultó ser otra y más incómoda.
+
+### 21.1 La fórmula sí se recuperó, pero de la tabla equivocada
+
+`DATA PERSONAL MUNICIP - Hoja1` tiene una columna `INDICE DE TRANSPARECIA`
+con rango 0-15, y 15 columnas binarias que son ítems del cuestionario RENAMU
+(directorio, ordenanza, ámbito, personal ocupado, registro civil, basura,
+destino de la basura, rentas, transferencias, gastos, vía de acceso, tiempo,
+transporte, distritos que cruza ×2).
+
+El índice es **la suma de esos 15 ítems**, verificado en **2 227 de 2 227
+filas, sin una excepción**. Es un índice de *reporte*: cuántos datos entregó
+la municipalidad, no qué tan transparente es.
+
+**Esa tabla no alimenta ningún visual.**
+
+### 21.2 La que sí se usa se comporta de forma imposible
+
+`RENAMU municipios karol xlsx - 2009 (1)` tiene 19 referencias en 8 visuales
+—es la tercera más usada del tablero— y su `indice de transparencia` va de
+**73 a 117**.
+
+Primero: un índice que pasa de 100 no es un porcentaje, y 15 ítems no llegan
+a 73. No es el mismo cálculo que §21.1.
+
+Segundo, y esto es lo que importa:
+
+| Año | Distritos | Valores distintos |
+|---|---:|---|
+| 2015 | 108 | 5 |
+| 2016 | 110 | **2** (104 distritos comparten el 109) |
+| 2017 | 110 | **1** — los 110 valen 94 |
+| 2009 | 108 | 19 |
+| 2023 | 116 | 20 |
+
+**En 2017, los 110 distritos de Cusco tienen exactamente el mismo índice.** Un
+indicador que mide algo propio de cada municipalidad no puede hacer eso. En
+2016 tampoco: 104 de 110 comparten un valor.
+
+Tercero: hay datos de **2026** para una encuesta anual que a esta altura no
+está publicada.
+
+### 21.3 Lo que hay que preguntar ahora
+
+Ya no es «cuál es la fórmula». Es:
+
+> ¿De dónde salen estos números? Porque en 2017 todos los distritos de Cusco
+> tienen 94, y en 2016 casi todos tienen 109.
+
+Hasta que eso se aclare, **no conviene automatizar esta tabla**: replicar un
+cálculo sin saber si el dato es real sería darle respaldo técnico a algo que
+quizá sea de relleno. En la misma carpeta hay otras señales en ese sentido
+(`deepseek_csv_...` con una columna `VALOR_ALEATORIO`, `LEON CON LUCES XDDD`
+con una columna `zcxbzcxbxzcbz`), así que la posibilidad de que haya datos de
+prueba mezclados con los reales no es descabellada.
+
+Si resulta que el dato es bueno y solo está mal construido para esos tres
+años, la fuente es la encuesta RENAMU del INEI y la §21.1 muestra que armar
+un índice de reporte desde su cuestionario es perfectamente factible.
