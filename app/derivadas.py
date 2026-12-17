@@ -5,7 +5,8 @@ Hasta ahora estas tablas se armaban a mano y nadie habia escrito con que
 criterio. Este modulo las reconstruye desde los parquet base, de forma que la
 definicion viva en el codigo y no en la memoria de quien las hizo.
 
-  python app/derivadas.py scatter --gasto G.parquet --empleo E.parquet
+  python app/derivadas.py scatter   --gasto G.parquet --empleo E.parquet
+  python app/derivadas.py devengado --gasto G.parquet [--extra viejos.json]
 
 Reglas medidas, no supuestas (ver PLAN.md seccion 14).
 """
@@ -101,6 +102,58 @@ def scatter_mes_anio(ruta_gasto, ruta_empleo, destino, avisar=print):
     return tabla
 
 
+def devengado_anio(ruta_gasto, destino, extra=None, avisar=print):
+    """Devengado de canon gasifero por anio.
+
+    Mismo filtro verificado que el scatter. Reemplaza a la tabla anterior del
+    tablero, que no se pudo reproducir con ningun filtro: sus cifras difieren
+    de las del gasto en los DOS sentidos (2017 y 2018 por arriba, el resto por
+    abajo), y eso no lo explica un filtro sino una extraccion mas vieja, de
+    antes de que el MEF revisara los meses cerrados.
+
+    `extra`: dict {anio: monto} para anios que no esten en el parquet. 2007 y
+    2008 existen en el MEF pero con el clasificador presupuestario viejo
+    (54 columnas, sin PRODUCTO_PROYECTO), asi que se calculan aparte.
+    """
+    import pyarrow as pa, pyarrow.parquet as pq
+
+    avisar("Leyendo el gasto...")
+    g = pq.read_table(ruta_gasto, columns=["ANO_EJE", "MONTO_DEVENGADO",
+                                          "RUBRO", "TIPO_RECURSO"])
+    antes = g.num_rows
+    g = _canon(g)
+    avisar(f"  canon gasifero: {g.num_rows:,} de {antes:,} filas")
+    a = g.group_by("ANO_EJE").aggregate([("MONTO_DEVENGADO", "sum")])
+    por_anio = {int(k): float(v or 0.0) for k, v in
+                zip(a["ANO_EJE"].to_pylist(), a["MONTO_DEVENGADO_sum"].to_pylist())}
+
+    for k, v in (extra or {}).items():
+        if int(k) in por_anio:
+            avisar(f"  AVISO: {k} ya estaba en el parquet, se ignora el extra.")
+            continue
+        por_anio[int(k)] = float(v)
+        avisar(f"  {k}: {v:,.0f} (clasificador viejo, calculado aparte)")
+
+    anios = sorted(por_anio)
+    tabla = pa.table({
+        "AÑO":            pa.array(anios, pa.int64()),
+        "Suma_Devengado": pa.array([por_anio[x] for x in anios], pa.float64()),
+    }).replace_schema_metadata({
+        "que_es": "devengado de canon gasifero por anio, Cusco",
+        "devengado": (f"SUM(MONTO_DEVENGADO) con RUBRO={conjuntos.RUBRO_CANON} "
+                      f"y TIPO_RECURSO en {conjuntos.TIPO_RECURSO_GASIFERO}"),
+        "corrige": ("la tabla anterior no se pudo reproducir con ningun filtro; "
+                    "sus cifras son de una extraccion anterior del MEF"),
+        "generado": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+    })
+    os.makedirs(os.path.dirname(os.path.abspath(destino)) or ".", exist_ok=True)
+    pq.write_table(tabla, destino + ".tmp", compression="snappy")
+    os.replace(destino + ".tmp", destino)
+    avisar(f"Escrito: {destino}  ({tabla.num_rows} años: "
+           f"{anios[0]}-{anios[-1]})")
+    return tabla
+
+
 def _cli():
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help"):
@@ -116,6 +169,17 @@ def _cli():
             print("faltan --gasto y --empleo", file=sys.stderr)
             return 2
         scatter_mes_anio(gasto, empleo, destino)
+        return 0
+    if args[0] == "devengado":
+        gasto = opcion("--gasto")
+        destino = opcion("--destino", "Tabla_Devengado_Anio.parquet")
+        extra = opcion("--extra")      # JSON: {"2007": 123, "2008": 456}
+        if not gasto:
+            print("falta --gasto", file=sys.stderr)
+            return 2
+        import json
+        devengado_anio(gasto, destino,
+                       json.load(open(extra)) if extra else None)
         return 0
     print(f"tabla desconocida: {args[0]}", file=sys.stderr)
     return 2

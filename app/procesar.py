@@ -65,12 +65,24 @@ def leer_cusco(ruta_csv, conjunto, avisar=print, cancelado=None):
         if cab != cols:
             faltan = [c for c in cols if c not in cab]
             sobran = [c for c in cab if c not in cols]
+            # 2007 y 2008 no son un cambio del MEF: son el clasificador
+            # presupuestario ANTERIOR a la reforma de 2009. Traen 54 columnas
+            # con la taxonomia vieja (PROGRAMA / SUBPROGRAMA / ACTIVIDAD_PROYECTO
+            # / COMPONENTE, GENERICA_GASTO / MODALIDAD_GASTO / ELEMENTO_GASTO) y
+            # no tienen PRODUCTO_PROYECTO, que es donde vive el CUI.
+            previo = ("ACTIVIDAD_PROYECTO" in cab or "ELEMENTO_GASTO" in cab)
+            motivo = ("es el clasificador presupuestario anterior a la reforma "
+                      "de 2009, no un cambio del MEF" if previo else
+                      "el MEF cambio el esquema")
             raise RuntimeError(
-                f"ABORTA: el MEF cambio el esquema de {conjunto.clave}.\n"
+                f"ABORTA: {motivo} ({conjunto.clave}).\n"
                 f"  columnas esperadas: {len(cols)}, recibidas: {len(cab)}\n"
                 f"  faltan: {faltan or 'ninguna'}\n"
                 f"  sobran: {sobran or 'ninguna'}\n"
-                "Revisar app/conjuntos.py antes de volver a generar el parquet.")
+                + ("La serie del MEF llega hasta 2004, pero antes de 2009 hay "
+                   "que mapear las columnas viejas. Ver PLAN.md seccion 17."
+                   if previo else
+                   "Revisar app/conjuntos.py antes de volver a generar el parquet."))
         for fila in lector:
             tot += 1
             if len(fila) != len(cols):

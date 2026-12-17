@@ -1102,3 +1102,72 @@ empleo     DISTINCTCOUNT(UUID_TRABAJADOR)
 devengado  SUM(MONTO_DEVENGADO) con RUBRO=18 y TIPO_RECURSO en ('7','8','M','N')
 corrige    la version anterior sumaba TODOS los rubros, no solo canon gasifero
 ```
+
+---
+
+## 17. La serie empieza en 2004, no en 2009
+
+Al intentar reconstruir `Tabla_Devengado_Año` apareció algo que invalida una
+suposición del proyecto: **`ANIO_INICIAL = 2009` estaba mal.**
+
+El MEF publica gasto e ingreso desde **2004**, bajo un patrón de nombre que
+nuestro `candidatos()` ya probaba pero que nunca se había consultado para años
+anteriores a 2009:
+
+| Archivo | Tamaño |
+|---|---:|
+| `2004-Gasto.csv` | 1,26 GB |
+| `2005-Gasto.csv` | 1,44 GB |
+| `2006-Gasto.csv` | 1,48 GB |
+| `2007-Gasto.csv` | 2,88 GB |
+| `2008-Gasto.csv` | 3,54 GB |
+
+(`2007-Gasto-Mensual.csv` y `2007-Gasto-Diario.csv` dan 404; el que existe es
+el nombre pelado. Por eso no aparecían.)
+
+### 17.1 Por qué no basta con bajar el número
+
+Porque **el esquema cambia en 2009**. 2007 y 2008 traen **54 columnas**, no 63:
+son el clasificador presupuestario anterior a la reforma.
+
+| Lo que no está antes de 2009 | Lo que está en su lugar |
+|---|---|
+| `PROGRAMA_PPTO` | `PROGRAMA`, `SUBPROGRAMA` |
+| `PRODUCTO_PROYECTO` ← **el CUI** | `ACTIVIDAD_PROYECTO`, `COMPONENTE` |
+| `ACTIVIDAD_ACCION_OBRA` | `ACTIVIDAD_PROYECTO` |
+| `DIVISION_FUNCIONAL`, `GRUPO_FUNCIONAL` | (no hay) |
+| `GENERICA`, `SUBGENERICA`, `ESPECIFICA` | `GENERICA_GASTO`, `MODALIDAD_GASTO`, `ELEMENTO_GASTO` |
+| `MONTO_CERTIFICADO`, `MONTO_COMPROMETIDO_ANUAL` | (no hay) |
+
+Lo que **sí** sobrevive intacto es justo lo que hace falta para el canon:
+`ANO_EJE`, `DEPARTAMENTO_EJECUTORA`, `RUBRO`, `TIPO_RECURSO`, `MONTO_PIA`,
+`MONTO_PIM`, `MONTO_DEVENGADO`.
+
+Pero sin `PRODUCTO_PROYECTO` no hay CUI, así que **para 2007-2008 no se puede
+armar `ultimos proyectos` ni nada por proyecto**. Sí se puede el total por año.
+
+### 17.2 Lo que hace el pipeline hoy si se le pide 2007
+
+Aborta, y está bien que aborte: `leer_cusco` compara el encabezado contra el
+esperado y se niega a seguir. No lee mal en silencio, que sería mucho peor.
+
+Lo que se corrigió es el mensaje. Antes decía «el MEF cambió el esquema», que
+es falso y manda a buscar un problema inexistente. Ahora reconoce el caso:
+
+```
+ABORTA: es el clasificador presupuestario anterior a la reforma de 2009,
+no un cambio del MEF (gasto).
+  columnas esperadas: 63, recibidas: 54
+  faltan: ['PROGRAMA_PPTO', 'PRODUCTO_PROYECTO', ...]
+  sobran: ['ACTIVIDAD_PROYECTO', 'COMPONENTE', 'PROGRAMA', ...]
+La serie del MEF llega hasta 2004, pero antes de 2009 hay que mapear las
+columnas viejas. Ver PLAN.md seccion 17.
+```
+
+`ANIO_INICIAL` se queda en 2009 **a propósito**: bajarlo sin mapear las
+columnas solo cambiaría un error silencioso por un aborto en cada corrida del
+histórico. Extender a 2004-2008 es trabajo pendiente, no un ajuste de constante.
+
+> El tablero ya vive en 2007-2026 (`canon_gasifero_2007-2026`,
+> `Poblacion_INEI_2007_2026`, `panel_pia_pim_2007_2025`). O sea que sus dos
+> primeros años salieron de otro lado, y nuestro pipeline hoy no los cubre.
