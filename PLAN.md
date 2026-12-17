@@ -1520,3 +1520,91 @@ Hay que filtrar `NIVEL_GOBIERNO`:
 
 Entre solo gobiernos locales, el reparto va de 624 112 a 380 444 661
 (Megantoni), que ya es una comparación con sentido.
+
+---
+
+## 23. Qué mediría de verdad la transparencia municipal
+
+### 23.1 El problema de raíz
+
+**Transparencia no es lo que hizo la municipalidad; es si un ciudadano puede
+enterarse.** Son cosas distintas y el MEF solo mide la primera.
+
+Y hay una razón de fondo por la que el MEF **nunca** va a medir la segunda: el
+registro en el SIAF es obligatorio y automático. Una municipalidad aparece en
+los datos del MEF **aunque no le cuente nada a nadie**. Un distrito puede
+ejecutar el 95 % del canon, tener el portal vacío, no registrar una sola obra
+y no contestar ningún pedido de información: en el MEF se ve impecable.
+
+Por eso `panel_distrital` (§22) **no es un índice de transparencia** y no hay
+que rotularlo así. Mide gestión del gasto, que es valioso y verificable, pero
+es otra cosa.
+
+### 23.2 Las fuentes que sí lo miden
+
+Para medir divulgación hay que ir a donde se comprueba la divulgación:
+
+**1. Portal de Transparencia Estándar** — `transparencia.gob.pe`.
+Obligatorio por la Ley 27806 y el DS 063-2010-PCM. Cada entidad tiene su
+página con secciones exigidas: presupuesto, personal, adquisiciones,
+proyectos de inversión, contacto. **Que cada sección esté llena y al día es,
+literalmente, la medida.**
+
+Comprobado el 17-12-2026 que es alcanzable y legible por máquina:
+`buscador/pte_transparencia_listado_entidades_poder.aspx?Tipo_Pod=5` lista los
+gobiernos locales, cada uno con su `id_entidad`. Mismo patrón de trabajo que
+el Banco de Inversiones (§19): una consulta por entidad.
+
+**2. Infobras** — Contraloría. Las obras públicas deben registrarse con avance
+físico y fotos.
+
+> **Acá está la idea más fuerte.** El MEF dice que la municipalidad tiene N
+> obras con presupuesto; Infobras dice cuántas están registradas. **La brecha
+> entre las dos es objetiva, es pública, y es exactamente una falla de
+> transparencia**: gastar en una obra que nunca se registró. Y ya tenemos el
+> lado del MEF calculado en `panel_distrital.PROYECTOS`.
+
+`pad.contraloria.gob.pe` no respondió; `apps.contraloria.gob.pe/ciudadano/` sí.
+Hay que ubicar el punto de consulta correcto.
+
+**3. SEACE / OSCE** — contrataciones. La proporción de adjudicaciones directas
+frente a procesos abiertos es un indicador de integridad reconocido.
+
+**4. Defensoría del Pueblo** — publica supervisiones del PTE con puntaje. Si
+hay una reciente que cubra Cusco, **conviene usar ésa antes que puntuar por
+nuestra cuenta**: es una fuente con autoridad y evita que la Cámara tenga que
+defender una metodología propia.
+
+### 23.3 Cómo lo armaría
+
+**No construir un índice compuesto, al menos no al principio.** Un número de
+0 a 100 esconde el mecanismo, no se puede auditar, y produce exactamente el
+problema que tienen hoy: nadie sabe de dónde salió.
+
+En su lugar, **tres o cuatro hechos comprobables por municipalidad**, cada uno
+con su fuente y su fecha:
+
+| Qué se muestra | De dónde sale | Es verificable |
+|---|---|---|
+| Secciones del PTE completas y al día | transparencia.gob.pe | sí, una por una |
+| Obras en el MEF vs obras en Infobras | MEF + Contraloría | sí, es una resta |
+| % de compras por adjudicación directa | SEACE | sí |
+| Puntaje de la supervisión más reciente | Defensoría | sí, con su informe |
+
+Si después quieren un número único para el mapa, que sea **la suma de esos
+hechos**, con la fórmula escrita al lado del gráfico. Es lo mismo que hace el
+índice de `DATA PERSONAL MUNICIP` (§21.1): sumar ítems binarios verificables.
+Esa parte estaba bien pensada; el problema fue que el dato que llegó al
+tablero no se corresponde con ningún cálculo que se pueda reproducir.
+
+### 23.4 Mientras tanto
+
+Si hoy hay que elegir entre mostrar el índice actual o `panel_distrital`:
+
+- El índice actual muestra un número que **no se puede explicar ni reproducir**,
+  y que en 2017 es idéntico para los 110 distritos.
+- `panel_distrital` muestra gestión del gasto, **no transparencia**, pero cada
+  cifra se puede rastrear hasta una fila del MEF.
+
+Preferible lo segundo **con el título corregido**. Un gráfico honesto sobre
+ejecución vale más que uno que dice «transparencia» y mide otra cosa.
