@@ -1394,7 +1394,14 @@ El índice es **la suma de esos 15 ítems**, verificado en **2 227 de 2 227
 filas, sin una excepción**. Es un índice de *reporte*: cuántos datos entregó
 la municipalidad, no qué tan transparente es.
 
-**Esa tabla no alimenta ningún visual.**
+**Esa tabla no alimenta ningún visual.** Y hay algo más: es de otro universo.
+Sus filas son **municipalidades de centro poblado** —192 centros poblados en 75
+distritos—, no las 116 municipalidades distritales que el mapa pinta. O sea
+que ni siquiera podría ser el origen del dato del tablero.
+
+El RENAMU en sí es una fuente legítima: censo anual del INEI, respuesta
+obligatoria. Lo que no tiene es una variable de transparencia; lo que se
+armó a partir de él es un índice de **respuesta a la encuesta**.
 
 ### 21.2 La que sí se usa se comporta de forma imposible
 
