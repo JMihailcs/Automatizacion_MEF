@@ -982,3 +982,112 @@ verificar el parquet de gasto sin bajar los 135 GB.
    el filtro de canon gasífero de §14.1.
 4. De las 49 tablas, la mayoría son derivadas de ingreso/gasto/empleo/población.
    El trabajo que queda no es conseguir más fuentes, es reproducir los cálculos.
+
+---
+
+## 15. Dónde vive el caché (y por qué volvía a descargar)
+
+### 15.1 El problema
+
+La carpeta del caché dependía de **cómo** se ejecutaba la app:
+
+| | corriendo el `.bat` | corriendo el ejecutable instalado |
+|---|---|---|
+| CSV crudos | `<proyecto>\datos\crudos` | `%LOCALAPPDATA%\MefCusco\datos\crudos` |
+| caché por año | `<proyecto>\datos\procesados\anios` | `%LOCALAPPDATA%\MefCusco\datos\procesados\anios` |
+
+La misma máquina tenía **dos cachés que no se veían entre sí**. Quien corría el
+`.bat` una vez y el ejecutable la siguiente descargaba todo de nuevo, aunque
+estuviera en disco. No era un error de lógica: el ETag se guardaba bien, se
+releía bien y se comparaba bien. Se comparaba contra la carpeta equivocada.
+
+### 15.2 Lo que se hizo
+
+Las dos carpetas ahora cuelgan **del parquet**, que es la única ruta que el
+usuario eligió a propósito:
+
+```
+Documentos\MefCusco\
+  cusco_ingresos.parquet
+  cusco_gastos.parquet
+  LEEME_ingreso.md
+  crudos\                 <- los CSV del MEF
+  anios\                  <- un parquet chico por año ya procesado
+```
+
+Si la persona mueve el parquet a `D:\BI\`, el caché se va con él. Si corre el
+`.bat` y después el ejecutable, es el mismo caché.
+
+`rutas.migrar_cache()` se ejecuta sola al arrancar el flujo y **mueve** lo que
+hubiera en la ubicación vieja, así que nadie vuelve a descargar un año solo
+porque cambió la carpeta. Es idempotente: la segunda vez no hace nada.
+
+El registro de cortes se quedó donde estaba a propósito: es historial, no
+caché. Perderlo significaría perder la comparación contra corridas anteriores.
+
+### 15.3 Ahora dice por qué descarga
+
+Antes, ver bajar de nuevo un año ya descargado no se distinguía de un error.
+Ahora el motivo sale en el registro, que es una de las tres cosas posibles:
+
+```
+  2024: no esta en el cache (gasto_2024.parquet).
+  2024: el cache es de una version anterior, sin ETag.
+  2024: el MEF republico el archivo (cache 2621e5138-65f5... contra 2a40b112-660a...).
+```
+
+### 15.4 Lo que NO cambió, y conviene saber
+
+**Los CSV crudos se siguen borrando cuando se piden varios años.** No es un
+descuido: el histórico de gasto son 135 GB de CSV y no entran. Lo que queda es
+el parquet por año, que es lo que de verdad evita volver a descargar.
+
+Con **un solo año** los CSV se quedan en `crudos\`, que es el caso en que sirve
+tenerlos a mano.
+
+Y los años cerrados no necesitan su CSV nunca más: su parquet de año es
+definitivo. El único que se vuelve a bajar cada mes es el año en curso, porque
+el MEF lo regenera y su ETag cambia de verdad.
+
+`probar_cache.py` cubre las once condiciones: que las carpetas cuelguen del
+parquet, que el ETag sobreviva al viaje por el parquet, que con el mismo ETag
+no descargue, que con otro sí, y que la mudanza del caché funcione y no se
+repita.
+
+---
+
+## 16. El scatter, corregido
+
+Lo de §14.6. `Scatter_MesAnio` graficaba el devengado de **todos los rubros**
+bajo el rótulo «correlación canon–empleo».
+
+`app/derivadas.py` lo reconstruye con el filtro correcto:
+
+```
+python app/derivadas.py scatter --gasto G.parquet --empleo E.parquet
+```
+
+El empleo no cambió (sigue siendo `DISTINCTCOUNT(UUID_TRABAJADOR)`, idéntico en
+los 62 meses). El devengado sí:
+
+| Mes | Empleos | Devengado antes | Devengado ahora | Razón |
+|---|---:|---:|---:|---:|
+| 01/2020 | 66 739 | 202 256 931 | 19 638 600 | 10,3x |
+| 01/2021 | 56 971 | 191 995 564 | 13 072 138 | 14,7x |
+| 01/2022 | 64 733 | 219 208 397 | 10 049 518 | 21,8x |
+| 12/2022 | 75 631 | 1 315 827 363 | 534 172 705 | 2,5x |
+| 12/2023 | 79 143 | 1 463 469 732 | 712 973 979 | 2,1x |
+| 12/2024 | 82 854 | 1 214 848 934 | 401 494 342 | 3,0x |
+
+En total, 13 012 millones contra 37 168 millones: el canon gasífero es el 35 %
+de lo que se estaba graficando.
+
+> **La distorsión no era pareja, y eso importa más que la escala.** Va de 2,1x
+> a 21,8x según el mes. Si el error fuera un factor constante, la correlación
+> tendría la misma forma y solo cambiaría el eje. Al variar diez veces entre
+> meses, **la forma de la nube cambia**: cualquier conclusión que se haya
+> sacado de ese gráfico hay que volver a sacarla.
+
+El archivo corregido quedó al lado del original, como
+`Scatter_MesAnio_corregido.parquet`. El original no se tocó, para poder
+comparar antes de reemplazarlo en el tablero.

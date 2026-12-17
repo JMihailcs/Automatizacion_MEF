@@ -30,7 +30,6 @@ PASOS = [
 ]
 
 CONFIG = rutas.ruta_config()
-CRUDOS = rutas.carpeta_crudos()
 
 
 # ------------------------------------------------------------- configuracion
@@ -170,8 +169,9 @@ def _diccionario(destino, info, resumen, conjunto):
 
 
 # ------------------------------------------------------------------- flujo
-def _cache_anio(conjunto, anio):
-    return os.path.join(rutas.carpeta_anios(), f"{conjunto.clave}_{anio}.parquet")
+def _cache_anio(conjunto, anio, destino):
+    return os.path.join(rutas.carpeta_anios(destino),
+                        f"{conjunto.clave}_{anio}.parquet")
 
 
 def _etag_guardado(ruta):
@@ -187,18 +187,32 @@ def _etag_guardado(ruta):
 
 
 def _procesar_anio(conjunto, anio, info, avisar, progreso, cancelado,
-                   borrar_crudo):
+                   borrar_crudo, destino):
     """Descarga, filtra y deja el parquet del anio. Devuelve su ruta."""
     # avisar puede llegar en None desde el flujo multi-anio, que silencia
     # los mensajes por anio. Se normaliza aca y no se protege cada llamada.
     avisar = avisar or (lambda *_: None)
     import procesar
-    cache = _cache_anio(conjunto, anio)
-    destino_csv = os.path.join(CRUDOS, info["nombre"])
+    cache = _cache_anio(conjunto, anio, destino)
+    crudos = rutas.carpeta_crudos(destino)
+    os.makedirs(crudos, exist_ok=True)
+    destino_csv = os.path.join(crudos, info["nombre"])
 
-    if _etag_guardado(cache) == info["etag"] and info["etag"]:
+    guardado = _etag_guardado(cache)
+    if guardado == info["etag"] and info["etag"]:
         avisar(f"  {anio}: ya procesado con este mismo corte, se reutiliza.")
         return cache, True
+
+    # Decir POR QUE se va a descargar. Sin esto, el usuario ve bajar de nuevo
+    # un anio que ya tenia y no hay forma de saber si es un bug o si el MEF
+    # republico el archivo.
+    if not os.path.exists(cache):
+        avisar(f"  {anio}: no esta en el cache ({os.path.basename(cache)}).")
+    elif not guardado:
+        avisar(f"  {anio}: el cache es de una version anterior, sin ETag.")
+    else:
+        avisar(f"  {anio}: el MEF republico el archivo "
+               f"(cache {guardado[:16]}... contra {info['etag'][:16]}...).")
 
     if descargar.ya_esta_al_dia(destino_csv, info):
         avisar(f"  {anio}: el CSV ya esta en disco y es este corte.")
@@ -258,8 +272,9 @@ def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
         if paso:
             paso(n, estado, detalle)
 
-    rutas.asegurar()
     destino_parquet = destino_parquet or ruta_parquet(conjunto.clave)
+    rutas.asegurar(destino_parquet)
+    rutas.migrar_cache(destino_parquet, avisar)
 
     # --- 1. consultar: que publica el MEF para cada anio -----------------
     marcar(1, "curso")
@@ -292,7 +307,7 @@ def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
         revisar(cancelado)
         marcar(2, "curso", f"{a} · {i} de {len(disponibles)}")
         cache, venia = _procesar_anio(conjunto, a, info, avisar, progreso,
-                                      cancelado, borrar_crudos)
+                                      cancelado, borrar_crudos, destino_parquet)
         caches.append((a, cache, info))
         reutilizados += bool(venia)
     marcar(2, "hecho", f"{len(caches)} año(s)" +
