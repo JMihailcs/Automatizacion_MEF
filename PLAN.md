@@ -1439,3 +1439,84 @@ prueba mezclados con los reales no es descabellada.
 Si resulta que el dato es bueno y solo está mal construido para esos tres
 años, la fuente es la encuesta RENAMU del INEI y la §21.1 muestra que armar
 un índice de reporte desde su cuestionario es perfectamente factible.
+
+---
+
+## 22. Cómo debería medirse «el estado» de un distrito
+
+Medido sobre el canon de 2025, 116 municipalidades distritales.
+
+### 22.1 Una restricción del dato que hay que conocer antes de diseñar nada
+
+**El presupuesto y la ejecución del canon viven en filas distintas, con
+`TIPO_RECURSO` distinto.** En el rubro 18 de 2025:
+
+| `TIPO_RECURSO` | Nombre | PIM | Devengado |
+|---|---|---:|---:|
+| `0` | CANON | 3 901 028 369 | 110 |
+| `N` | SUB CUENTA - CANON GASIFERO, REGALIAS | 0 | 1 736 174 265 |
+| `M` | SUB CUENTA - CANON GASIFERO, RENTA | 0 | 869 576 463 |
+| `H` | SUB CUENTA - CANON MINERO | 0 | 441 520 596 |
+
+El presupuesto se registra **sin desagregar**, como «CANON» a secas; la
+ejecución se desagrega por subcuenta. O sea:
+
+> **No existe un «% de ejecución del canon gasífero».** Quien lo calcule
+> filtrando `TIPO_RECURSO` va a dividir un devengado real entre un PIM de
+> cero. Las tasas de ejecución solo son válidas para el rubro 18 completo.
+
+### 22.2 El % de ejecución, solo, no sirve
+
+| | mín | p25 | mediana | p75 | máx |
+|---|---:|---:|---:|---:|---:|
+| % ejecutado | 47 | 85 | **89** | 93 | 99 |
+
+Casi todos entre 85 y 93. No distingue, y además se puede inflar gastando mal
+en diciembre con tal de llegar al número.
+
+### 22.3 Los dos que sí distinguen
+
+| | mín | mediana | máx |
+|---|---:|---:|---:|
+| % del gasto hecho en diciembre | -13 | **14** | 32 |
+| % de proyectos sin ejecución | 3 | **29** | 60 |
+
+Un año parejo pondría **8,3 %** en diciembre (1/12). La mediana es 14 % y hay
+distritos en 32 %, casi cuatro veces lo parejo. Eso separa a quien gasta según
+un plan de quien gasta para no devolver el dinero.
+
+Y lo de proyectos sin ejecución es más duro todavía: hay municipalidades donde
+**6 de cada 10 proyectos con presupuesto no movieron un sol en el año**.
+
+### 22.4 Y miden cosas independientes
+
+| Par | Correlación |
+|---|---:|
+| % ejecutado vs % en diciembre | **-0,10** |
+| % ejecutado vs % proyectos sin ejecución | **-0,16** |
+| % en diciembre vs % proyectos sin ejecución | **+0,10** |
+
+Las tres cerca de cero: **no son el mismo indicador disfrazado**. Un tablero
+que solo muestra el % ejecutado está tirando dos dimensiones reales.
+
+Repartidos en cuadrantes por la mediana de las dos primeras: 26 / 32 / 32 / 26.
+Ningún cuadrante vacío ni dominante, que es la condición para que un gráfico
+de dispersión sea informativo y no decorativo.
+
+### 22.5 La trampa de mezclar niveles de gobierno
+
+`WANCHAQ` aparece primero con 746 millones de PIM. No es una municipalidad
+grande: es **donde está registrado el Gobierno Regional** (Sede Central 457 M,
+Transportes 129 M, Plan MERISS 56 M...).
+
+Comparar Wanchaq con Colcha (624 mil) como si fueran pares no significa nada.
+Hay que filtrar `NIVEL_GOBIERNO`:
+
+| Nivel | PIM de canon 2025 |
+|---|---:|
+| Gobiernos locales | 2 842 231 250 |
+| Gobiernos regionales | 786 087 053 |
+| Gobierno nacional | 272 710 066 |
+
+Entre solo gobiernos locales, el reparto va de 624 112 a 380 444 661
+(Megantoni), que ya es una comparación con sentido.
