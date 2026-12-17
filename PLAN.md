@@ -1615,3 +1615,72 @@ Si hoy hay que elegir entre mostrar el índice actual o `panel_distrital`:
 
 Preferible lo segundo **con el título corregido**. Un gráfico honesto sobre
 ejecución vale más que uno que dice «transparencia» y mide otra cosa.
+
+---
+
+## 24. Auditoría de las 8 páginas
+
+El 17-12-2026, con el encargo de que cada gráfico diga lo que muestra, se
+revisó de dónde sale el dato de cada página. Son 105 visuales en 8 páginas.
+
+### 24.1 La población está inflada 52 %, y el mapa territorial depende de ella
+
+`Poblacion_INEI_2007_2026_ORDENADO` da para Cusco **1 777 650 habitantes en
+2007**. El censo del INEI de ese año dice **1 171 403**. En 2017: 1 928 150
+contra 1 205 527 reales, un **+60 %**.
+
+La causa es un cruce por nombre. De las 13 provincias, **8 tienen un distrito
+capital que se llama igual que la provincia** (Cusco, Anta, Calca, Acomayo,
+Espinar, Paruro, Paucartambo, Urubamba). En las 8, ese distrito carga la
+población de **toda la provincia**:
+
+| Provincia | Capital homónima | Resto de distritos | Participación |
+|---|---:|---:|---:|
+| CUSCO | 390 059 | 274 192 | **59 %** |
+| ESPINAR | 66 825 | 35 322 | **65 %** |
+| CALCA | 69 637 | 49 127 | **59 %** |
+| ANTA | 58 608 | 41 153 | **59 %** |
+| URUBAMBA | 60 354 | 41 455 | **59 %** |
+| PAUCARTAMBO | 48 882 | 36 029 | **58 %** |
+| ACOMAYO | 29 250 | 23 502 | **55 %** |
+| PARURO | 33 133 | 29 367 | **53 %** |
+
+Ocho provincias con la capital entre el 53 % y el 65 % del total no es un
+patrón real: es el mismo error ocho veces. El distrito de Cusco solo (390 059)
+**supera a toda su provincia** (367 791 en el censo).
+
+La prueba definitiva son las otras 5 provincias, cuya capital tiene **otro
+nombre** —Canas/Yanaoca, Canchis/Sicuani, Chumbivilcas/Santo Tomás, La
+Convención/Quillabamba, Quispicanchi/Urcos—: **ninguna muestra la anomalía.**
+
+> Consecuencia: **todas las cifras per cápita de la página TERRITORIAL están
+> mal**. Dividen entre una población demasiado grande, así que subestiman. Y
+> el error no es parejo: golpea solo a 8 distritos de 116, justo los más
+> poblados.
+
+### 24.2 Estado de cada página
+
+| Página | Fuente | Estado |
+|---|---|---|
+| RECAUDACIÓN | MEF ingresos | **sólida**, salvo `panel gasto municipal F1`, que no se pudo reproducir con ningún filtro |
+| GASTOS | MEF gasto | **sólida**, salvo `canon per capita`, que depende de la población rota |
+| INDICADOR FISCAL | MEF + proyectos | **sólida**, y sus tablas ya se generan solas |
+| INDICADOR TERRITORIAL | población INEI | **rota** (§24.1) |
+| INDICADOR SOCIAL | panel de empleo | **sin verificar**: formal + informal ≠ ocupados en 624 de 1 235 filas |
+| INDICADOR ECONÓMICO | MTPE empleo formal | **sólida**, métrica verificada en 62 de 62 meses |
+| INDICADOR DE TRANSPARENCIA | RENAMU | **rota**: el índice se armó a criterio, sin análisis |
+| METODOLOGÍA | texto | sin datos |
+
+Dos páginas rotas, dos dependencias sin verificar, cuatro sólidas.
+
+### 24.3 El patrón
+
+Los tres problemas son el mismo tipo de error, y ninguno se ve en el tablero:
+
+1. un índice inventado que nadie puede reproducir,
+2. un cruce por nombre que duplica población,
+3. una tabla cuyo número no sale de ninguna fuente identificable.
+
+Los tres producen gráficos que se ven bien. **Ninguno falla, todos mienten.**
+Por eso la regla que conviene adoptar: una cifra entra al tablero solo si se
+puede rastrear hasta una fila de una fuente, y el procedimiento está escrito.
