@@ -1171,3 +1171,72 @@ histórico. Extender a 2004-2008 es trabajo pendiente, no un ajuste de constante
 > El tablero ya vive en 2007-2026 (`canon_gasifero_2007-2026`,
 > `Poblacion_INEI_2007_2026`, `panel_pia_pim_2007_2025`). O sea que sus dos
 > primeros años salieron de otro lado, y nuestro pipeline hoy no los cubre.
+
+---
+
+## 18. La pestaña de tablas derivadas
+
+### 18.1 Primero, qué NO hay que hacer
+
+De las 49 tablas del tablero, **17 alimentan los 105 visuales**. Las otras 32
+son huérfanas: nadie las lee.
+
+Esto se midió contando referencias de entidad en
+`Report/definition/pages/*/visuals/*/visual.json`. Entre las huérfanas están
+dos que ya se habían rehecho antes de medir: **`Scatter_MesAnio` y
+`Tabla_Devengado_Año` no aparecen nombradas por ningún visual.** Pueden estar
+colgando de una medida DAX dentro del `DataModel` (377 MB comprimidos que no
+se pueden leer desde fuera de Power BI), o pueden ser restos. Quedaron
+correctas, pero no se puede afirmar que alimenten un gráfico.
+
+También son huérfanas `Dim_Mes`, `Dim_mesesitos`, `Dim_CUI_Unicos` y
+`Tabla_Correlacion`. No se generan.
+
+### 18.2 Lo que sí genera
+
+Cinco tablas, todas con derivación verificada contra las del tablero:
+
+| Tabla | Refs | Resultado de la verificación |
+|---|---:|---|
+| `Dim_anio` | 26 | 18 de 20 (faltan 2007-2008, §17) |
+| `Dim_provincia` | 19 | **13 de 13, conjuntos idénticos** |
+| `Dim_distrito` | 16 | **116 de 116, idénticos** |
+| `CUI_Coincidentes` | 8 | **17 895, idénticos** |
+| `ultimos proyectos` | 3 | **`MONTO_TOTAL` coincide en 56 550 de 56 550 claves** |
+
+`ultimos proyectos` además **agrega 3 588 filas que la original no tiene, y
+las 3 588 son de 2026**: el año en curso, que la tabla del tablero no cubre.
+No es ruido, es la serie al día. Son 1 148 millones de soles en proyectos de
+canon.
+
+`CUI_Coincidentes` resultó ser la intersección de los CUI del gasto con los
+del Banco de Inversiones: 17 895 de los 25 963 que tiene el gasto.
+
+### 18.3 Cómo se comporta
+
+No descarga nada: lee los dos parquet que la app ya produce. Si falta alguno,
+lo dice y no arranca, en vez de fallar a mitad de camino.
+
+Sin el archivo del Banco de Inversiones genera igual, avisando: omite
+`CUI_Coincidentes` y deja vacías las 7 columnas registrales de
+`ultimos proyectos`; las otras 13 salen completas del MEF. El botón CAMBIAR,
+en esta pestaña, sirve para elegir ese archivo.
+
+### 18.4 De dónde salió el archivo del Banco de Inversiones
+
+La evidencia está en el archivo mismo, y **contradice lo que se había supuesto**
+(que hacían falta credenciales de operador):
+
+- `ESTADO = 'NO REGISTRADO'` en 13 634 filas, el mismo número exacto de nulos
+  que `SITUACION` y `TIPO_FORMATO`. Es el resultado de **buscar** 54 915 CUI
+  uno por uno: 13 634 no se encontraron. Un volcado de operador no devuelve
+  «no registrado», devuelve lo que hay.
+- `REGISTRO_CIERRE` tiene texto libre como
+  `Fecha prevista de registro de cierre: 12/11/2018`. Eso es **texto copiado de
+  una pantalla**, no una columna de base de datos.
+- `FASE_EJECUCION` está vacía en las 54 915 filas: el campo estaba en la
+  plantilla y nunca se llenó.
+
+O sea que salió de la **consulta pública** del Banco de Inversiones, no de un
+acceso privilegiado. Si es así, es automatizable. Conviene preguntárselo a
+quien lo armó antes de invertir en replicarlo.
