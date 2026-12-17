@@ -62,6 +62,22 @@ jobs:
         run: |
           python pruebas/probar_descarga.py
           python pruebas/probar_actualizacion.py
+          python pruebas/probar_cache.py
+          python pruebas/probar_derivadas.py
+
+      # Lo que mas duele en este proyecto es que falte un modulo que se
+      # importa tarde: compila, instala, y revienta al apretar el boton.
+      - name: Comprobar que no falta ningun modulo en el .spec
+        shell: pwsh
+        run: |
+          $enApp = Get-ChildItem app/*.py | ForEach-Object { $_.BaseName } |
+                   Where-Object { $_ -ne "interfaz_qt" }
+          $spec = Get-Content empaquetar/MefCusco.spec -Raw
+          $falta = $enApp | Where-Object { $spec -notmatch ('"' + $_ + '"') }
+          if ($falta) {
+            throw "estos modulos de app/ no estan en MIOS del .spec: $($falta -join ', ')"
+          }
+          Write-Host "los $($enApp.Count) modulos de app/ estan en el .spec"
 
       - name: Empaquetar con PyInstaller
         run: pyinstaller empaquetar/MefCusco.spec --noconfirm --clean
@@ -92,15 +108,38 @@ jobs:
           & $iscc "/DMiVersion=${{ steps.ver.outputs.version }}" empaquetar/instalador.iss
           if ($LASTEXITCODE -ne 0) { throw "fallo Inno Setup" }
 
-      - name: Huella del instalador
+      # Las notas de la release se VEN DENTRO DE LA APP, en ACTUALIZACIONES.
+      # Por eso salen de NOVEDADES.md, escrito para quien usa el programa, y
+      # no de los mensajes de commit, que estan escritos para quien lo toca.
+      - name: Armar las notas de la version
         shell: pwsh
         run: |
-          $f = "empaquetar/Salida/MefCusco-Setup-${{ steps.ver.outputs.version }}.exe"
+          $v = "${{ steps.ver.outputs.version }}"
+          $f = "empaquetar/Salida/MefCusco-Setup-$v.exe"
           $h = (Get-FileHash $f -Algorithm SHA256).Hash
           $mb = [math]::Round((Get-Item $f).Length / 1MB, 1)
           Write-Host "$f  ($mb MB)"
           Write-Host "SHA256: $h"
-          "SHA256: $h" | Out-File -FilePath huella.txt -Encoding utf8
+
+          $notas = ""
+          if (Test-Path NOVEDADES.md) {
+            $lineas = Get-Content NOVEDADES.md
+            $dentro = $false
+            foreach ($l in $lineas) {
+              if ($l -match '^##\s+(.+)$') {
+                if ($dentro) { break }          # empezo la version anterior
+                $dentro = ($Matches[1].Trim() -eq $v)
+                continue
+              }
+              if ($dentro) { $notas += "$l`n" }
+            }
+          }
+          if (-not $notas.Trim()) {
+            Write-Warning "NOVEDADES.md no tiene una seccion '## $v'"
+            $notas = "Ver el historial de cambios."
+          }
+          $cuerpo = $notas.Trim() + "`n`n---`n`nInstalador: $mb MB`nSHA256: $h`n"
+          $cuerpo | Out-File -FilePath huella.txt -Encoding utf8
 
       - uses: actions/upload-artifact@v4
         with:
@@ -115,5 +154,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: empaquetar/Salida/*.exe
-          generate_release_notes: true
+          # las notas las escribimos nosotros en NOVEDADES.md
+          generate_release_notes: false
           body_path: huella.txt

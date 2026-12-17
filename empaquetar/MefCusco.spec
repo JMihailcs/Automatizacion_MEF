@@ -14,12 +14,15 @@ APP = os.path.join(RAIZ, "app")
 sys.path.insert(0, APP)
 import version  # noqa: E402
 
-# procesar se importa DENTRO de flujo.correr(), no arriba del archivo, para que
-# la ventana pueda abrir aunque falte pyarrow. PyInstaller suele detectar esos
-# imports, pero aca se listan explicitos: si se le escapa uno, la app falla
-# recien al apretar el boton, que es el peor momento para enterarse.
-MIOS = ["actualizar", "conjuntos", "descargar", "flujo", "procesar",
-        "registro", "rutas", "stepper", "tema", "version"]
+# Varios se importan TARDE, dentro de una funcion, para que la ventana pueda
+# abrir aunque falte pyarrow: `procesar` dentro de flujo.correr(), `derivadas`
+# dentro del trabajador de esa pestana, `banco` dentro de derivadas.correr().
+# PyInstaller suele detectar esos imports, pero aca se listan TODOS explicitos:
+# si se le escapa uno, la app falla recien al apretar el boton, que es el peor
+# momento para enterarse. Al agregar un modulo nuevo, agregarlo aqui.
+MIOS = ["actualizar", "banco", "cancelar", "conjuntos", "derivadas",
+        "descargar", "flujo", "grafico", "procesar", "registro", "rutas",
+        "stepper", "tema", "version"]
 
 recurso = None
 if sys.platform == "win32":

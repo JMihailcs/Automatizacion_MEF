@@ -1,0 +1,79 @@
+# Novedades
+
+Lo que cambia en cada versión, en orden. El instalador toma de acá las notas
+que se ven dentro de la app, en ACTUALIZACIONES.
+
+## 1.3.0
+
+**Pestaña nueva: TABLAS DERIVADAS.** Genera las tablas de apoyo que el tablero
+calcula a partir de ingreso y gasto. No descarga nada del MEF: lee los dos
+parquet que la app ya produjo. Son seis:
+
+| Tabla | De dónde sale |
+|---|---|
+| `banco_inversiones` | consulta pública del Banco de Inversiones |
+| `Dim_anio` | los años con dato |
+| `Dim_provincia` | las 13 provincias |
+| `Dim_distrito` | los 116 distritos |
+| `CUI_Coincidentes` | los proyectos que están en el MEF y en el Banco |
+| `ultimos proyectos` | canon gasífero por proyecto y año |
+
+Las cinco últimas se verificaron contra las tablas que ya usaba el tablero:
+`Dim_provincia`, `Dim_distrito` y `CUI_Coincidentes` dan conjuntos **idénticos**,
+y el monto de `ultimos proyectos` coincide en **56 550 de 56 550** casos. Esa
+tabla además suma los proyectos de 2026, que la anterior no cubría.
+
+**El Banco de Inversiones ya no se carga a mano.** Se creía que hacían falta
+credenciales de operador; no es así. La app consulta proyecto por proyecto y
+arma la tabla sola. La primera vez tarda cerca de hora y media porque son unos
+20 000 proyectos, **se puede cortar y seguir después**, y a partir de la
+segunda vez solo consulta los nuevos del mes: cuestión de segundos.
+
+**Los archivos descargados ya no se pierden de vista.** Antes vivían en una
+carpeta del sistema distinta según cómo se abriera la app, así que la misma
+máquina podía terminar con dos copias que no se veían entre sí y volvía a
+descargar lo que ya tenía. Ahora todo queda junto al `.parquet`:
+
+```
+Documentos\MefCusco\
+  cusco_ingresos.parquet
+  cusco_gastos.parquet
+  crudos\     <- los archivos del MEF
+  anios\      <- un resumen por año ya procesado
+```
+
+**Si ya tenías descargas a medias, no se pierden.** Al abrir esta versión se
+mudan solas a la carpeta nueva y la descarga sigue donde iba. Conviene cerrar
+la versión anterior antes de instalar esta.
+
+**Y ahora dice por qué descarga.** Si vuelve a bajar un año que ya tenías, el
+registro explica cuál de las tres razones fue: no estaba guardado, el guardado
+era de una versión vieja, o el MEF volvió a publicar el archivo.
+
+**El gráfico cambió de forma.** De barras a una línea con área y degradado,
+como los gráficos de cotización. Al pasar el cursor aparece una guía vertical
+y se resalta el año. Con 18 años, la trayectoria se lee mejor que 18 barras
+sueltas: un hueco en la serie salta a la vista.
+
+## 1.2.0
+
+Comprueba que haya espacio en disco antes de empezar a descargar, y arma el
+resumen de varios años con pyarrow (18 años pasaron de minutos a menos de un
+segundo).
+
+## 1.1.3
+
+El diálogo de actualizaciones dice **por qué** no pudo consultar, en vez de
+fallar en silencio.
+
+## 1.1.2
+
+Arregla un `NoneType object is not callable` al traer varios años a la vez.
+
+## 1.1.1
+
+Acento en el nombre del publicador y desambigua la versión 1.1.0.
+
+## 1.1.0
+
+Primera versión del canal de actualizaciones.
