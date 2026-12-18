@@ -297,25 +297,46 @@ TODOS = [
          "informal, en los años de censo.",
          fuente="INEI · Censos 2007, 2017 y 2025 (REDATAM)",
          url="https://censos2017.inei.gob.pe/redatam/",
-         unidad="un distrito, en un año censal",
-         periodo="2007, 2017 y 2025",
-         actualiza=NO_CONECTADA,
+         unidad="un distrito, un año censal y una categoría",
+         periodo="2007 y 2017",
+         actualiza=AUTOMATICA, archivo="censo_empleo.parquet",
          sirve_para=[
-             "¿Cómo cambió el empleo de un distrito en veinte años?",
-             "¿Se formalizó el empleo donde más canon llegó?"],
+             "¿Cómo cambió la estructura del empleo de un distrito entre "
+             "2007 y 2017?",
+             "¿Dónde pesa más el trabajo independiente frente al asalariado?",
+             "¿Cambió eso donde más canon llegó?"],
          campos=[
-             ("C5P16", "censo", "¿trabajó la semana pasada por algún pago?"),
-             ("C5P21", "censo", "categoría de ocupación"),
-             ("C5P22", "censo", "tamaño del centro de trabajo"),
-             ("PET", "censo", "población en edad de trabajar"),
+             ("ANIO", "entero", "2007 o 2017"),
+             ("UBIGEO", "texto", "código de 6 dígitos, con el cero del "
+                                 "departamento"),
+             ("DISTRITO", "texto", "nombre del distrito"),
+             ("DIMENSION", "texto", "`categoria` si la fila desglosa por "
+                                    "categoría de ocupación, `tamano` si lo "
+                                    "hace por tamaño del centro de trabajo"),
+             ("CATEGORIA", "texto", "la categoría tal como la escribe el censo"),
+             ("GRUPO", "texto", "agrupación descriptiva: `asalariado`, "
+                                "`independiente` o `no remunerado`. Solo "
+                                "aplica a la dimensión `categoria`"),
+             ("PERSONAS", "personas", "cuántas hay en esa celda"),
+             ("OCUPADOS_DISTRITO", "personas", "los que declararon haber "
+                                               "trabajado por algún pago"),
          ],
          cuidado=[
-             "Son TRES momentos, no una serie anual. Un censo cuenta a todos "
-             "los hogares; por eso puede hablar por distrito.",
+             "Son DOS momentos, no una serie anual. El censo 2025 existe pero "
+             "su base NO trae el módulo de empleo: solo población en edad de "
+             "trabajar.",
+             "`OCUPADOS_DISTRITO` no es la suma de `PERSONAS`. Son preguntas "
+             "distintas: una pregunta si trabajó por un PAGO, la otra la "
+             "categoría de quien trabajó, remunerado o no. En 2017: 401 778 "
+             "contra 498 368.",
+             "`GRUPO` es una agrupación DESCRIPTIVA, no un corte "
+             "formal/informal. El censo no pregunta por beneficios laborales "
+             "ni por registro de la empresa, que es lo que define la "
+             "informalidad. Si necesitas ese corte, constrúyelo tú a partir "
+             "de `CATEGORIA` y de la dimensión `tamano`, y escribe tu regla.",
              "La alternativa que se venía usando —expandir la ENAHO hasta el "
-             "distrito— produce conteos que SUPERAN a la población: en 2025 "
-             "daba 113 % de los habitantes trabajando, y en 33 distritos más "
-             "ocupados que vecinos. No usar esa vía.",
+             "distrito— daba 2,2 veces estos conteos y, en 2025, más ocupados "
+             "que habitantes en 33 distritos. No usar esa vía.",
          ]),
 
     Dato("mtpe_empleo", "MTPE · Empleo formal",

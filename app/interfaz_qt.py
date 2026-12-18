@@ -42,6 +42,7 @@ PASOS_DERIVADAS = [
     ("Proyectos",   "canon por CUI"),
     ("Panel",       "estado del distrito"),
     ("Municipal",   "presupuesto distrital"),
+    ("Censo",       "empleo por distrito"),
     ("Población",   "INEI, distrital"),
 ]
 

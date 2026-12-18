@@ -596,11 +596,13 @@ TABLAS = [
     ("panel_distrital",           0, "MEF (reemplaza al indice RENAMU)"),
     ("poblacion_distrital",       1, "INEI (archivo local)"),
     ("panel_municipal",           1, "MEF (presupuesto municipal)"),
+    ("censo_empleo",              1, "INEI · Censos 2007 y 2017 (REDATAM)"),
 ]
 
 
 def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
-           cancelado=None, progreso=None, consultar_banco=True, poblacion=None):
+           cancelado=None, progreso=None, consultar_banco=True, poblacion=None,
+           consultar_censo=True):
     """Regenera las tablas derivadas. No descarga nada.
 
     Lee los dos parquet que ya produjo la app y escribe al lado del de gasto,
@@ -666,6 +668,11 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
         ("panel_municipal",  lambda: panel_municipal(gasto,
                                                      ruta("panel_municipal"),
                                                      avisar=avisar)),
+        ("censo_empleo", lambda: (
+            __import__("censo").tabla(ruta("censo_empleo"), avisar=avisar,
+                                      cancelado=cancelado)
+            if consultar_censo else
+            avisar("     se omite: solo se consulta si se pide."))),
         ("poblacion_distrital", lambda: (
             poblacion_distrital(poblacion, ruta("poblacion_distrital"),
                                 avisar=avisar)

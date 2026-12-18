@@ -2215,3 +2215,85 @@ Armar la consulta concreta para los tres censos y dejar escrito qué variable
 se usó y con qué recorte. Como son tres momentos en veinte años, hacerlo una
 vez por censo es razonable; el archivo se deja en la carpeta y la app lo
 reconoce por su esquema, igual que la población (§25.3).
+
+---
+
+## 33. El empleo distrital del censo, extraído
+
+Cerrando §30 y §32. REDATAM no es una API, pero sí un formulario que se puede
+rellenar desde fuera.
+
+### 33.1 Son DOS censos, no tres
+
+Corrige lo dicho en §30.1. Para **población** hay tres censos; para **empleo**
+hay dos:
+
+| Censo | Motor | Campos | Módulo de empleo |
+|---|---|---|---|
+| 2007 | `cgibin/RpWebEngine.exe/EasyList` | `COLVAR` / `OUTENT` / `SELECT` | **sí** |
+| 2017 | `bininei/RpWebStats.exe/AreaList` | `VARIABLE` / `OUTPUT` / `SELECTION` | **sí** |
+| 2025 | `redatamcpv2025.inei.gob.pe` | igual que 2017 | **no** |
+
+La base de 2025 tiene 104 variables de población y la única de trabajo es
+`PET` (edad para trabajar). Su cuestionario publicado salta de idiomas a
+fecundidad: el módulo de empleo no está cargado.
+
+### 33.2 Cómo se le pregunta
+
+No hay endpoint que devuelva datos. Se abre sesión pidiendo el formulario, se
+manda un POST, y la respuesta trae un `<iframe>` que apunta a un archivo
+temporal de esa sesión. Ese temporal es la tabla.
+
+```
+POST .../AreaList?
+  VARIABLE=Poblacio.C5P16   OUTPUT=Distrito   SELECTION=sels\Cusco.sel
+  FORMAT=HTML   MODE=RUN
+```
+
+Dos detalles que costaron:
+
+- **El temporal de 2007 trae un espacio en medio de la ruta** y `urllib` lo
+  rechaza. Hay que codificarlo dejando en paz lo que ya es sintaxis de URL.
+- **Los `<option>` no cierran etiqueta** en estas páginas. Un regex que espere
+  `</option>` devuelve cero opciones y hace creer que el formulario se llena
+  por JavaScript. No es así: están en el HTML.
+
+### 33.3 El resultado
+
+| | 2007 | 2017 |
+|---|---:|---:|
+| Distritos | 108 | 112 |
+| Ocupados | 310 976 | 401 778 |
+| Ocupados / población | **0,25** | **0,30** |
+| Distritos con más ocupados que habitantes | **0** | **0** |
+
+Esa última fila es la validación que importa. La tabla que se venía usando
+daba, para los mismos años, 680 650 y 934 608: **2,2 veces** lo que cuenta el
+censo, y con distritos imposibles.
+
+### 33.4 No se publica un corte formal/informal
+
+Y es deliberado. El censo **no pregunta por beneficios laborales ni por
+registro de la empresa**, que es lo que define la informalidad. Cualquier
+corte de ese tipo sería una convención nuestra — y este proyecto ya tuvo un
+índice inventado que nadie pudo reproducir (§21).
+
+Lo que se entrega es la categoría de ocupación tal como la escribe el censo,
+más una agrupación **descriptiva** en `asalariado`, `independiente` y
+`no remunerado`, y aparte el tamaño del centro de trabajo. Con eso el
+investigador construye su propia definición y la escribe.
+
+> **Un detalle que confunde si no se avisa:** `OCUPADOS_DISTRITO` no es la
+> suma de `PERSONAS`. Son preguntas distintas: una pregunta si trabajó por un
+> **pago**, la otra la categoría de quien trabajó, remunerado o no. En 2017:
+> 401 778 contra 498 368.
+
+### 33.5 El fallo de las dos escrituras
+
+Los dos censos escriben la misma categoría distinto: 2007 dice «Trabajador
+independiente o por cuenta propia» y 2017 «Trabajador**(a)** independiente o
+por cuenta propia». Comparar en crudo mandaba a «otro» al **49 % de los
+ocupados de 2017**.
+
+`_normalizar()` quita la marca de género y los acentos antes de comparar, y
+`probar_censo.py` comprueba las doce escrituras de las dos versiones.
