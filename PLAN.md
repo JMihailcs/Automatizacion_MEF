@@ -1792,3 +1792,88 @@ clasificador viejo, y conectar Power BI, que se dejó para el final.
 El orden que conviene es **3 antes que 2**: el 3 es rápido y completa el
 diagnóstico de las 8 páginas; el 2 es el que más trabajo tiene. Terminar de
 saber qué está roto antes de arreglar lo más caro.
+
+---
+
+## 27. El panel de empleo: roto, pero de otra forma
+
+Punto 3 de la auditoría. `empleo_panel_cusco_2007_2025` alimenta la página
+INDICADOR SOCIAL.
+
+### 27.1 La inconsistencia pequeña era una pista falsa
+
+`formal + informal ≠ ocupados` en 624 de 1 235 filas, pero la mediana de la
+diferencia es **31** y la mayoría son de −1 o −9. Eso es redondeo de factores
+de expansión, no invención. Si fuera lo único, no habría problema.
+
+### 27.2 Lo que sí es imposible
+
+**En 2025 los ocupados son el 113 % de la población** de los distritos que la
+tabla cubre. Y en **33 distritos hay más ocupados que habitantes**:
+
+| Distrito | Ocupados 2025 | Población 2025 | Ratio |
+|---|---:|---:|---:|
+| PICHIGUA | 11 221 | 2 565 | **4,4x** |
+| CONDOROMA | 3 031 | 800 | **3,8x** |
+| CAPACMARCA | 9 377 | 4 037 | **2,3x** |
+| RONDOCAN | 4 200 | 1 743 | **2,4x** |
+
+El ratio sube sostenidamente: 85 % en 2007, 98 % en 2015, 115 % en 2021. Un
+ratio ocupados/población creíble está entre **0,40 y 0,55**.
+
+### 27.3 No es un error de escala: no se puede reescalar
+
+| Año | mín | p25 | mediana | p75 | máx |
+|---|---:|---:|---:|---:|---:|
+| 2007 | 0,20 | 0,61 | 0,92 | 1,64 | 3,78 |
+| 2025 | 0,30 | 0,66 | 0,99 | 2,00 | **6,95** |
+
+Si todos los distritos estuvieran inflados por el mismo factor, bastaría
+dividir. Van de 0,11 a 6,95. Y Pichigua pasa de 2 671 ocupados en 2022 a
+11 027 en 2024, con la población **bajando**.
+
+### 27.4 El diagnóstico
+
+No está inventado como el RENAMU: está **sobre-desagregado**. La ENAHO es
+representativa a nivel de región, no de distrito. Expandir sus factores hasta
+el distrito produce exactamente esto —ratios disparatados, saltos de un año a
+otro, conteos que superan a la población—, y se nota más cuanto más chico es
+el distrito.
+
+Las otras señales encajan: **falta 2016 entero**, la cobertura va de 59
+distritos en 2007 a 77 en 2018, y **solo 35 de 97 distritos aparecen todos los
+años**. Eso es una muestra, no un censo. Sumar sus distritos para un total de
+Cusco mezcla el cambio real con el cambio de cobertura.
+
+### 27.5 Y no hay reemplazo a nivel distrital
+
+Lo incómodo: **el MTPE tampoco llega al distrito.** Su única columna
+geográfica es `DEPARTAMENTO`. Sirve para la página ECONÓMICO, que es
+departamental, pero no puede alimentar un mapa distrital.
+
+> O sea que el empleo por distrito **no tiene fuente**. No es que esté mal
+> calculado: no existe un dato que lo sostenga. La página SOCIAL pide algo que
+> ninguna fuente peruana publica a ese nivel entre censos.
+
+Opciones, en orden de honestidad:
+
+1. **Mostrar empleo solo a nivel departamental**, con el MTPE, que está
+   verificado. Se pierde el mapa, se gana que sea cierto.
+2. **Usar el censo** (2007 y 2017) para empleo distrital, con dos puntos en el
+   tiempo en vez de una serie. Es censo, no muestra: aguanta el distrito.
+3. Dejar la serie actual con una advertencia visible de que son estimaciones
+   de encuesta no representativas a nivel distrital. Lo menos recomendable:
+   nadie lee las advertencias de un mapa.
+
+### 27.6 Estado de la auditoría
+
+| Página | Veredicto |
+|---|---|
+| RECAUDACIÓN | sólida, salvo `panel gasto municipal F1` (punto 4) |
+| GASTOS | sólida |
+| INDICADOR FISCAL | sólida |
+| INDICADOR TERRITORIAL | **corregida** en la v1.4.0 |
+| INDICADOR SOCIAL | **rota**: empleo sobre-desagregado, sin reemplazo distrital |
+| INDICADOR ECONÓMICO | sólida |
+| INDICADOR DE TRANSPARENCIA | **rota**: índice inventado |
+| METODOLOGÍA | texto |
