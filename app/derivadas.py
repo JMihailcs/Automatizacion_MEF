@@ -472,6 +472,69 @@ def panel_distrital(gasto, destino, anios=None, avisar=print):
     return _escribir(t, destino, avisar)
 
 
+# ------------------------------------------------------------ panel municipal
+def _ubigeo(tabla, col_prov="PROVINCIA_EJECUTORA", col_dist="DISTRITO_EJECUTORA"):
+    """Ubigeo de 5 digitos: 8 + provincia(2) + distrito(2).
+
+    Los codigos hay que RELLENARLOS con ceros. Quien lee los CSV del MEF con
+    pandas los convierte a entero y pierde el cero, asi que el mismo archivo
+    puede traer '01' y '1' para la misma provincia segun el anio. Construir el
+    ubigeo sin rellenar da '811' en vez de '80101' y no cruza con nada.
+    """
+    import pyarrow as pa, pyarrow.compute as pc
+    return pc.binary_join_element_wise(
+        pa.array(["8"] * tabla.num_rows),
+        pc.utf8_lpad(pc.cast(tabla[col_prov], pa.string()), 2, "0"),
+        pc.utf8_lpad(pc.cast(tabla[col_dist], pa.string()), 2, "0"), "")
+
+
+def panel_municipal(gasto, destino, avisar=print):
+    """Presupuesto y ejecucion de cada municipalidad distrital, TODOS los rubros.
+
+    No es lo mismo que panel_distrital: aquel mira solo el canon (rubro 18),
+    este mira el presupuesto municipal completo.
+
+    Regla verificada contra la tabla del tablero sobre 1.897 filas de
+    2009-2025: PIA coincide en 1.897 de 1.897. PIM en el 97,8 % y devengado en
+    el 93,3 %; las diferencias que quedan son de centesimas de punto y
+    corresponden a meses que el MEF reviso despues de que se armara aquella.
+    Ver PLAN.md 28.
+    """
+    import pyarrow as pa, pyarrow.parquet as pq, pyarrow.compute as pc
+    avisar = avisar or (lambda *_: None)
+    g = pq.read_table(gasto, columns=[
+        "ANO_EJE", "NIVEL_GOBIERNO", "PROVINCIA_EJECUTORA", "DISTRITO_EJECUTORA",
+        "PROVINCIA_EJECUTORA_NOMBRE", "DISTRITO_EJECUTORA_NOMBRE",
+        "MONTO_PIA", "MONTO_PIM", "MONTO_DEVENGADO"])
+    g = g.filter(pc.equal(g["NIVEL_GOBIERNO"], NIVEL_LOCAL))
+    avisar(f"     gobiernos locales: {g.num_rows:,} filas")
+
+    t = pa.table({"UBIGEO": _ubigeo(g), "ANIO": g["ANO_EJE"],
+                  "PROVINCIA": g["PROVINCIA_EJECUTORA_NOMBRE"],
+                  "DISTRITO": g["DISTRITO_EJECUTORA_NOMBRE"],
+                  "PIA": g["MONTO_PIA"], "PIM": g["MONTO_PIM"],
+                  "DEVENGADO": g["MONTO_DEVENGADO"]})
+    a = t.group_by(["UBIGEO", "ANIO", "PROVINCIA", "DISTRITO"]).aggregate(
+        [("PIA", "sum"), ("PIM", "sum"), ("DEVENGADO", "sum")])
+
+    pim = pc.cast(a["PIM_sum"], pa.float64())
+    dev = pc.cast(a["DEVENGADO_sum"], pa.float64())
+    out = pa.table({
+        "UBIGEO": a["UBIGEO"], "ANIO": pc.cast(a["ANIO"], pa.int64()),
+        "PROVINCIA": a["PROVINCIA"], "DISTRITO": a["DISTRITO"],
+        "PIA": pc.cast(a["PIA_sum"], pa.float64()), "PIM": pim, "DEVENGADO": dev,
+        "PCT_EJECUCION": pc.if_else(pc.greater(pim, 0),
+                                    pc.round(pc.multiply(pc.divide(dev, pim), 100), 2),
+                                    pa.scalar(None, pa.float64())),
+    }).sort_by([("ANIO", "ascending"), ("UBIGEO", "ascending")])
+    out = out.replace_schema_metadata(_meta(
+        "presupuesto y ejecucion por municipalidad distrital, todos los rubros; "
+        "ubigeo = 8 + provincia(2) + distrito(2)"))
+    avisar(f"     {out.num_rows:,} filas: "
+           f"{len(set(out['UBIGEO'].to_pylist()))} distritos")
+    return _escribir(out, destino, avisar)
+
+
 # ------------------------------------------------------- hallar los insumos
 # Hay fuentes que no se pueden descargar y llegan como archivo: la poblacion
 # del INEI y el volcado del Banco de Inversiones. En vez de pedir una ruta por
@@ -515,6 +578,7 @@ TABLAS = [
     ("ultimos proyectos",         3, "MEF + Banco de Inversiones"),
     ("panel_distrital",           0, "MEF (reemplaza al indice RENAMU)"),
     ("poblacion_distrital",       1, "INEI (archivo local)"),
+    ("panel_municipal",           1, "MEF (presupuesto municipal)"),
 ]
 
 
@@ -581,6 +645,9 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
                                                         banco=banco, avisar=avisar)),
         ("panel_distrital",  lambda: panel_distrital(gasto,
                                                      ruta("panel_distrital"),
+                                                     avisar=avisar)),
+        ("panel_municipal",  lambda: panel_municipal(gasto,
+                                                     ruta("panel_municipal"),
                                                      avisar=avisar)),
         ("poblacion_distrital", lambda: (
             poblacion_distrital(poblacion, ruta("poblacion_distrital"),

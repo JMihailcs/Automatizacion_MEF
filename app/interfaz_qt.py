@@ -38,6 +38,7 @@ PASOS_DERIVADAS = [
     ("CUI_Coinc.",  "MEF ∩ Banco"),
     ("Proyectos",   "canon por CUI"),
     ("Panel",       "estado del distrito"),
+    ("Municipal",   "presupuesto distrital"),
     ("Población",   "INEI, distrital"),
 ]
 

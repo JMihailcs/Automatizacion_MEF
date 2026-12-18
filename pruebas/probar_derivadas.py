@@ -127,6 +127,35 @@ def main():
         ok(abs(r["PCT_SIN_EJECUCION"] - 33.33) < 0.01,
            "y el porcentaje sin ejecucion sale de ahi")
 
+        # --- panel municipal: el ubigeo con ceros ---------------------------
+        # El error que esto cubre: construir el ubigeo sin rellenar da '811'
+        # en vez de '80101'. El mismo archivo del MEF trae '01' y '1' para la
+        # misma provincia segun el anio, porque pandas pierde el cero.
+        g3 = pa.table({
+            "ANO_EJE": [2021]*4,
+            "NIVEL_GOBIERNO": ["M", "M", "R", "M"],   # el regional NO entra
+            "PROVINCIA_EJECUTORA": ["01", "1", "01", "13"],
+            "DISTRITO_EJECUTORA": ["01", "1", "01", "05"],
+            "PROVINCIA_EJECUTORA_NOMBRE": ["CUSCO"]*3 + ["URUBAMBA"],
+            "DISTRITO_EJECUTORA_NOMBRE": ["CUSCO"]*3 + ["MARAS"],
+            "MONTO_PIA": [100.0, 50.0, 999.0, 10.0],
+            "MONTO_PIM": [200.0, 100.0, 999.0, 40.0],
+            "MONTO_DEVENGADO": [150.0, 90.0, 999.0, 10.0],
+        })
+        gm = os.path.join(tmp, "g3.parquet")
+        pq.write_table(g3, gm)
+        pm = os.path.join(tmp, "pm.parquet")
+        t = derivadas.panel_municipal(gm, pm, avisar=lambda *_: None)
+        filas = {r["UBIGEO"]: r for r in t.to_pylist()}
+        ok(set(filas) == {"80101", "81305"},
+           "el ubigeo se rellena con ceros: '1'/'1' y '01'/'01' son el mismo")
+        ok(filas["80101"]["PIA"] == 150.0 and filas["80101"]["PIM"] == 300.0,
+           "y por eso las dos escrituras del mismo distrito se SUMAN")
+        ok(filas["80101"]["DEVENGADO"] == 240.0,
+           "sin colarse el nivel regional, que comparte ubigeo")
+        ok(filas["80101"]["PCT_EJECUCION"] == 80.0, "240 sobre 300 es 80 %")
+        ok(filas["81305"]["PCT_EJECUCION"] == 25.0, "y 10 sobre 40 es 25 %")
+
         ok(set(banco.COLUMNAS) == {"CUI", "ESTADO", "NOMBRE", "TIPO_FORMATO",
                                    "SITUACION", "COSTO_VIABLE",
                                    "COSTO_ACTUALIZADO", "FASE_EJECUCION",

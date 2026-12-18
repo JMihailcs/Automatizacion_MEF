@@ -1877,3 +1877,82 @@ Opciones, en orden de honestidad:
 | INDICADOR ECONÓMICO | sólida |
 | INDICADOR DE TRANSPARENCIA | **rota**: índice inventado |
 | METODOLOGÍA | texto |
+
+---
+
+## 28. `panel gasto municipal`: sí se reproduce, y el error era mío
+
+Punto 4 de la auditoría. En §22 se había dado esta tabla por **no
+reproducible**: cuatro filtros probados, ninguno pasaba del 6 % de aciertos.
+Era un error de quien la probó, no de la tabla.
+
+### 28.1 El ubigeo sin rellenar
+
+El cruce se hace por `ubigeo = 8 + provincia(2) + distrito(2)`. Los códigos
+hay que **rellenarlos con ceros**, y la prueba anterior los concatenó tal cual.
+
+Es el mismo artefacto del `'8'` contra el `'08'` de §14.4, otra vez: quien lee
+los CSV con pandas convierte los códigos a entero y pierde el cero, así que el
+mismo archivo trae `'01'` y `'1'` para la misma provincia según el año. Para el
+distrito de Cusco hay **1.026.477 filas con `prov='1'`** y **51.136 con
+`prov='01'`**.
+
+Concatenar sin rellenar da `'811'` en vez de `'80101'`. No cruza con nada, y
+el resultado se lee como «la tabla no se puede reproducir».
+
+> Van dos veces que este mismo detalle produce una conclusión equivocada. Por
+> eso `_ubigeo()` existe como función con el porqué escrito al lado, y
+> `probar_derivadas.py` comprueba que `'1'/'1'` y `'01'/'01'` caigan en el
+> mismo ubigeo.
+
+### 28.2 La regla, verificada
+
+```
+NIVEL_GOBIERNO = 'M'          (gobiernos locales, todos los rubros)
+agrupado por (ubigeo, anio)
+sumando MONTO_PIA, MONTO_PIM, MONTO_DEVENGADO
+```
+
+Contra las 1.897 filas de 2009-2025 de `panel_pia_pim_2007_2025`:
+
+| Columna | Coincide |
+|---|---|
+| `PIA` | **1 897 / 1 897 — 100 %** |
+| `PIM` | 1 856 / 1 897 — 97,8 % |
+| `Devengado` | 1 769 / 1 897 — 93,3 % |
+| `% Ejecución` | 1 823 / 1 897 — 96,1 % |
+
+Las diferencias que quedan son de **centésimas de punto** (Calca 2021:
+44 868 015 contra 44 938 400, un 0,16 %). Es el MEF revisando meses cerrados
+después de que se armara aquella tabla, que es justamente lo que §7 D3
+documenta y lo que el registro de cortes vigila.
+
+> Distinguir esto de lo de `Tabla_Devengado_Año` importa: allí las diferencias
+> eran del 20 al 50 % y en los dos sentidos. Acá son del 0,02 %. Una es otra
+> extracción; la otra es revisión normal.
+
+Los únicos sin par son **2007 y 2008**, los dos años del clasificador viejo
+(§17). No es un fallo de la regla: es que el parquet de gasto arranca en 2009.
+
+### 28.3 Queda automatizada
+
+`panel_municipal` es la novena tabla derivada. No se confunde con
+`panel_distrital`: aquella mira **solo el canon** (rubro 18), ésta el
+**presupuesto municipal completo**.
+
+### 28.4 La auditoría, cerrada
+
+| Página | Veredicto |
+|---|---|
+| RECAUDACIÓN | **sólida** (corregido: no estaba rota) |
+| GASTOS | sólida |
+| INDICADOR FISCAL | sólida |
+| INDICADOR TERRITORIAL | corregida en la v1.4.0 |
+| INDICADOR SOCIAL | **rota** — empleo sobre-desagregado, sin reemplazo distrital |
+| INDICADOR ECONÓMICO | sólida |
+| INDICADOR DE TRANSPARENCIA | **rota** — índice inventado |
+| METODOLOGÍA | texto |
+
+**Cinco sólidas, una corregida, dos rotas.** De las dos rotas, una no tiene
+arreglo posible con fuentes existentes (el empleo distrital) y la otra
+necesita construir el dato desde el Portal de Transparencia.
