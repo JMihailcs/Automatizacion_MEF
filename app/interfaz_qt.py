@@ -20,11 +20,14 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QMessageBox, QProgressBar, QPlainTextEdit,
                                QPushButton, QScrollArea, QSizePolicy,
+                               QStackedWidget,
                                QVBoxLayout, QWidget)
 
 import actualizar, conjuntos, descargar, flujo, rutas, tema, version
 from cancelar import Cancelado
 from grafico import Grafico
+from panel_datos import PanelDatos
+from panel_metodo import PanelMetodo
 from stepper import Stepper
 
 # La pestana de derivadas no descarga nada: sus nodos son las tablas que
@@ -378,8 +381,19 @@ class Ventana(QWidget):
         raiz.addWidget(self.banda)
         self.banda.hide()
 
-        cuerpo = QVBoxLayout()
-        cuerpo.setContentsMargins(44, 30, 44, 26)
+        # Dos secciones: lo que CORRE y lo que HAY. Un practicante que llega
+        # entra por DATOS para ver si le sirve algo; quien mantiene el tablero
+        # entra por AUTOMATIZACIONES. Mezclarlas obligaba a los dos a pasar
+        # por la pantalla del otro.
+        raiz.addWidget(self._secciones())
+        raiz.addWidget(regla())
+
+        self.pila = QStackedWidget()
+        raiz.addWidget(self.pila, 1)
+
+        pag_auto = QWidget()
+        cuerpo = QVBoxLayout(pag_auto)
+        cuerpo.setContentsMargins(44, 24, 44, 26)
         cuerpo.setSpacing(0)
         cuerpo.addWidget(self._selector())
         cuerpo.addSpacing(22)
@@ -397,8 +411,27 @@ class Ventana(QWidget):
         cuerpo.addSpacing(18)
         cuerpo.addWidget(regla())
         cuerpo.addSpacing(10)
+        cuerpo.addWidget(self._metodo())
         cuerpo.addWidget(self._registro(), 1)   # con estirado: al abrir el
-        raiz.addLayout(cuerpo)                 # registro no desborda
+        # La pagina entera se desplaza. Al abrir CÓMO FUNCIONA el contenido
+        # crece bastante, y sin esto el panel se superpone con la barra de
+        # abajo en pantallas de portatil.
+        desp_auto = QScrollArea()
+        desp_auto.setWidget(pag_auto)
+        desp_auto.setWidgetResizable(True)
+        desp_auto.setFrameShape(QFrame.Shape.NoFrame)
+        desp_auto.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.pila.addWidget(desp_auto)         # registro no desborda
+
+        pag_datos = QWidget()
+        cd = QVBoxLayout(pag_datos)
+        cd.setContentsMargins(44, 24, 44, 26)
+        self.datos = PanelDatos(self.mono, self.sans,
+                                lambda: flujo.carpeta_salida(self.cfg))
+        self.datos.btn_act.clicked.connect(self._actualizar_desde_datos)
+        cd.addWidget(self.datos)
+        self.pila.addWidget(pag_datos)
 
         self._aplicar_conjunto()
         QTimer.singleShot(1500, self._buscar_actualizacion)
@@ -427,6 +460,16 @@ class Ventana(QWidget):
                                    color:{tema.AZUL}; background:{tema.AZUL_SUAVE}; }}
         QPushButton#plano:disabled {{ color:{tema.TINTA_TENUE};
                                       border-color:{tema.LINEA}; background:transparent; }}
+        QPushButton#seccion {{
+            background:transparent; border:none;
+            border-bottom:2px solid transparent;
+            color:{tema.TINTA_TENUE}; font-family:"{self.mono}";
+            font-size:10pt; letter-spacing:1.4px;
+            padding:8px 20px 10px 0px; margin-right:26px;
+        }}
+        QPushButton#seccion:hover {{ color:{tema.TINTA}; }}
+        QPushButton#seccion:checked {{ color:{tema.TINTA};
+            border-bottom:2px solid {tema.AZUL}; }}
         QPushButton#tab {{
             background:transparent; border:none;
             border-bottom:2px solid transparent; border-radius:0;
@@ -489,10 +532,74 @@ class Ventana(QWidget):
         h.addWidget(self._mono("CÁMARA DE COMERCIO DEL CUSCO",
                                color=tema.TINTA, peso=QFont.Weight.DemiBold))
         h.addStretch(1)
-        h.addWidget(self._mono("PRESUPUESTO Y EJECUCIÓN · MEF"))
+        h.addWidget(self._mono("CENTRO DE ESTUDIOS EMPRESARIALES"))
         h.addStretch(1)
         h.addWidget(self._mono(f"v{version.VERSION}"))
         return w
+
+    def _metodo(self):
+        """El panel de metodologia, oculto hasta que se pide."""
+        self.panel_metodo = PanelMetodo(self.mono, self.sans)
+        env = QWidget()
+        ce = QVBoxLayout(env)
+        ce.setContentsMargins(2, 2, 16, 2)
+        ce.addWidget(self.panel_metodo)
+        self.desp_metodo = env
+        self.desp_metodo.hide()
+        return self.desp_metodo
+
+    def _alternar_metodo(self):
+        ver = not self.desp_metodo.isVisible()
+        if ver:
+            import metodologia
+            clave = self.conjunto.clave if self.conjunto else "derivadas"
+            m = metodologia.POR_CLAVE.get(clave)
+            if m:
+                self.panel_metodo.poner(m)
+            self.log.setVisible(False)
+            self.btn_log.setText("▸  REGISTRO TÉCNICO")
+        self.desp_metodo.setVisible(ver)
+        self.btn_metodo.setText(("▾" if ver else "▸") + "  CÓMO FUNCIONA")
+        if ver:
+            QTimer.singleShot(60, lambda: self.pila.currentWidget()
+                              .ensureWidgetVisible(self.desp_metodo, 0, 0))
+
+    def _secciones(self):
+        """AUTOMATIZACIONES | DATOS. El conmutador de primer nivel."""
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(44, 10, 44, 0)
+        h.setSpacing(0)
+        self.secciones = {}
+        for clave, etiqueta in (("auto", "AUTOMATIZACIONES"), ("datos", "DATOS")):
+            b = QPushButton(etiqueta)
+            b.setObjectName("seccion")
+            b.setCheckable(True)
+            b.setChecked(clave == "auto")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=False, k=clave: self.ir_a(k))
+            self.secciones[clave] = b
+            h.addWidget(b)
+        h.addStretch(1)
+        return w
+
+    def ir_a(self, clave):
+        for k, b in self.secciones.items():
+            b.setChecked(k == clave)
+        self.pila.setCurrentIndex(0 if clave == "auto" else 1)
+        if clave == "datos":
+            self.datos.refrescar()
+
+    def _actualizar_desde_datos(self):
+        """El boton ACTUALIZAR de DATOS lleva a su automatizacion y la corre."""
+        d = self.datos.ficha.dato
+        if not d:
+            return
+        destino = {"ingreso": "ingreso", "gasto": "gasto"}.get(d.clave,
+                                                               CLAVE_DERIVADAS)
+        self.ir_a("auto")
+        self._cambiar_conjunto(destino)
+        self.arrancar()
 
     def _selector(self):
         """Las pestanas de conjunto. Ingreso y gasto miden cosas distintas y
@@ -603,6 +710,12 @@ class Ventana(QWidget):
         self.pie_res.setText("ESPERANDO")
         self.pie_res.setStyleSheet(f"color:{tema.TINTA_TENUE};")
         self.stepper.poner_pasos(PASOS_DERIVADAS)
+        if getattr(self, "desp_metodo", None) and self.desp_metodo.isVisible():
+            import metodologia
+            m = metodologia.POR_CLAVE.get(
+                self.conjunto.clave if self.conjunto else "derivadas")
+            if m:
+                self.panel_metodo.poner(m)
         self.stepper.reiniciar()
         self.barra.hide()
         self.log.clear()
@@ -629,6 +742,12 @@ class Ventana(QWidget):
         self.m_pim.setVisible(True)
         self.m_filas.poner_etiqueta("Filas de Cusco")
         self.stepper.poner_pasos(flujo.PASOS)
+        if getattr(self, "desp_metodo", None) and self.desp_metodo.isVisible():
+            import metodologia
+            m = metodologia.POR_CLAVE.get(
+                self.conjunto.clave if self.conjunto else "derivadas")
+            if m:
+                self.panel_metodo.poner(m)
         self._llenar_periodos()
         self._cambiar_periodo()
         l1, l2 = c.titulo.split("\n")
@@ -777,6 +896,10 @@ class Ventana(QWidget):
         c.setSpacing(10)
 
         fila = QHBoxLayout()
+        self.btn_metodo = QPushButton("▸  CÓMO FUNCIONA")
+        self.btn_metodo.setObjectName("plano")
+        self.btn_metodo.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_metodo.clicked.connect(self._alternar_metodo)
         self.btn_log = QPushButton("▸  REGISTRO TÉCNICO")
         self.btn_log.setObjectName("plano")
         self.btn_log.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -835,6 +958,9 @@ class Ventana(QWidget):
         visible = self.log.isVisible()
         self.log.setVisible(not visible)
         self.btn_log.setText(("▸" if visible else "▾") + "  REGISTRO TÉCNICO")
+        if not visible and self.desp_metodo.isVisible():
+            self.desp_metodo.hide()
+            self.btn_metodo.setText("▸  CÓMO FUNCIONA")
 
     def escribir(self, texto):
         self.log.appendPlainText(texto.rstrip("\n"))

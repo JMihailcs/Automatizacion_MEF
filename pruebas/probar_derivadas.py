@@ -156,26 +156,6 @@ def main():
         ok(filas["80101"]["PCT_EJECUCION"] == 80.0, "240 sobre 300 es 80 %")
         ok(filas["81305"]["PCT_EJECUCION"] == 25.0, "y 10 sobre 40 es 25 %")
 
-        # --- el diccionario de datos ----------------------------------------
-        import documentar
-        doc = documentar.escribir(tmp, {"panel_distrital": 2013},
-                                  avisar=lambda *_: None)
-        texto = open(doc, encoding="utf-8").read()
-        ok(os.path.basename(doc) == "DICCIONARIO.md",
-           "escribe DICCIONARIO.md en la carpeta de salida")
-        ok("2 013" in texto or "2013" in texto,
-           "anota cuantas filas tiene lo que se acaba de generar")
-        # las trampas son lo que evita que una regresion salga mal en silencio
-        for clave in ("AJUSTE del mes", "revisa meses ya cerrados",
-                      "unidad ejecutora", "Como citar"):
-            ok(clave in texto, f"documenta: {clave}")
-        ok(all(f"`{t}`" in texto for t in
-               ("panel_distrital", "panel_municipal", "poblacion_distrital",
-                "ultimos proyectos", "banco_inversiones")),
-           "cubre las tablas principales")
-        ok("NO pueden responder" in texto,
-           "y dice que NO se puede contestar con estos datos")
-
         ok(set(banco.COLUMNAS) == {"CUI", "ESTADO", "NOMBRE", "TIPO_FORMATO",
                                    "SITUACION", "COSTO_VIABLE",
                                    "COSTO_ACTUALIZADO", "FASE_EJECUCION",

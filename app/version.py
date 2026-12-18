@@ -14,9 +14,9 @@ VERSION = "1.4.1"
 # filtrado.
 REPO = "JMihailcs/Automatizacion_MEF"
 
-NOMBRE = "MEF Cusco"
-DESCRIPCION = "Presupuesto y ejecucion del MEF, filtrado a Cusco"
-PUBLICADOR = "Cámara de Comercio del Cusco"
+NOMBRE = "CEE Datos"
+DESCRIPCION = "Fuentes publicas de Cusco, listas para analisis"
+PUBLICADOR = "Centro de Estudios Empresariales · Cámara de Comercio del Cusco"
 
 
 def como_tupla(v):

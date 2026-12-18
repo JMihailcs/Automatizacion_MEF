@@ -16,6 +16,10 @@ la persona tiene que encontrar para apuntarle Power BI.
 """
 import os, sys
 
+# La carpeta interna sigue llamandose MefCusco AUNQUE la app pase a llamarse
+# "CEE Datos". No es un descuido: ahi viven el config.json y el cache de cada
+# instalacion existente. Renombrarla dejaria huerfana la configuracion de todo
+# el que ya la tiene, a cambio de nada: el usuario nunca ve esta ruta.
 APP = "MefCusco"
 RAIZ_CODIGO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

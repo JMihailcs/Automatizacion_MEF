@@ -8,7 +8,7 @@
 #ifndef MiVersion
   #define MiVersion "0.0.0"
 #endif
-#define MiNombre "MEF Cusco"
+#define MiNombre "CEE Datos"
 #define MiPublicador "Cámara de Comercio del Cusco"
 #define MiExe "MefCusco.exe"
 
@@ -38,7 +38,7 @@ DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\{#MiExe}
 UninstallDisplayName={#MiNombre}
 OutputDir=Salida
-OutputBaseFilename=MefCusco-Setup-{#MiVersion}
+OutputBaseFilename=CEEDatos-Setup-{#MiVersion}
 SetupIconFile=icono.ico
 Compression=lzma2/max
 SolidCompression=yes

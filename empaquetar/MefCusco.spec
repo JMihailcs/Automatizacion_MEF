@@ -20,9 +20,10 @@ import version  # noqa: E402
 # PyInstaller suele detectar esos imports, pero aca se listan TODOS explicitos:
 # si se le escapa uno, la app falla recien al apretar el boton, que es el peor
 # momento para enterarse. Al agregar un modulo nuevo, agregarlo aqui.
-MIOS = ["actualizar", "banco", "cancelar", "conjuntos", "derivadas",
-        "descargar", "documentar", "flujo", "grafico", "procesar",
-        "registro", "rutas", "stepper", "tema", "version"]
+MIOS = ["actualizar", "banco", "cancelar", "catalogo", "conjuntos",
+        "derivadas", "descargar", "documentar", "flujo", "grafico",
+        "metodologia", "panel_datos", "panel_metodo", "procesar", "registro",
+        "rutas", "stepper", "tema", "version"]
 
 recurso = None
 if sys.platform == "win32":

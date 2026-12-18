@@ -65,6 +65,7 @@ jobs:
           python pruebas/probar_cache.py
           python pruebas/probar_derivadas.py
           python pruebas/probar_config.py
+          python pruebas/probar_catalogo.py
 
       # Lo que mas duele en este proyecto es que falte un modulo que se
       # importa tarde: compila, instala, y revienta al apretar el boton.
@@ -116,7 +117,7 @@ jobs:
         shell: pwsh
         run: |
           $v = "${{ steps.ver.outputs.version }}"
-          $f = "empaquetar/Salida/MefCusco-Setup-$v.exe"
+          $f = "empaquetar/Salida/CEEDatos-Setup-$v.exe"
           $h = (Get-FileHash $f -Algorithm SHA256).Hash
           $mb = [math]::Round((Get-Item $f).Length / 1MB, 1)
           Write-Host "$f  ($mb MB)"
@@ -144,7 +145,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MefCusco-Setup-${{ steps.ver.outputs.version }}
+          name: CEEDatos-Setup-${{ steps.ver.outputs.version }}
           path: |
             empaquetar/Salida/*.exe
             huella.txt
