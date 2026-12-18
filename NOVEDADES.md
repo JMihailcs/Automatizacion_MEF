@@ -3,6 +3,29 @@
 Lo que cambia en cada versión, en orden. El instalador toma de acá las notas
 que se ven dentro de la app, en ACTUALIZACIONES.
 
+## 1.4.1
+
+**Arreglo: la pestaña de tablas derivadas podía caerse entera.** Si alguna
+fila del MEF traía un código en blanco o con espacios, el cálculo del canon
+abortaba y se perdía la corrida completa.
+
+No era un caso teórico: el MEF escribe el código de departamento como un
+espacio en blanco en algunas filas de 2007 y 2012. Bastaban unas pocas para
+tumbar las nueve tablas. Ahora esas filas simplemente no entran al filtro, que
+es lo correcto, y el resto se genera igual.
+
+**Tabla nueva: `panel_municipal`.** Presupuesto y ejecución de cada
+municipalidad distrital —PIA, PIM, devengado y porcentaje de ejecución—, con
+todos los rubros, no solo el canon. Son 2 013 filas, 116 distritos por 18 años.
+
+No se confunde con `panel_distrital`: aquella mira **solo el canon**; ésta, el
+**presupuesto municipal completo**.
+
+Se comprobó contra la tabla que el tablero venía usando: de las 1 897 filas
+entre 2009 y 2025, el PIA coincide en **las 1 897**, el PIM en el 97,8 % y el
+devengado en el 93,3 %. Lo que no coincide son centésimas de punto, y
+corresponde a meses que el MEF revisó después de que se armara aquella tabla.
+
 ## 1.4.0
 
 **Una sola carpeta para todo.** Antes había que decirle a la aplicación dónde
