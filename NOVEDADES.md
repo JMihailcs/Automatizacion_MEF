@@ -3,6 +3,41 @@
 Lo que cambia en cada versión, en orden. El instalador toma de acá las notas
 que se ven dentro de la app, en ACTUALIZACIONES.
 
+## 1.5.0
+
+**La aplicación se llama ahora CEE Datos.** Dejó de ser solo del MEF: también
+trae el Banco de Inversiones, la población del INEI, y pronto el censo y el
+MTPE. Se instala encima de la anterior, sin duplicarse ni perder lo que ya
+estaba configurado.
+
+**Dos secciones.** Arriba se elige entre AUTOMATIZACIONES y DATOS.
+
+*AUTOMATIZACIONES* es lo de siempre: ingresos, gastos y tablas derivadas, con
+el botón grande que lo corre todo.
+
+*DATOS* es nuevo. Es el catálogo de las nueve fuentes, pensado para quien
+llega al CEE y necesita saber si estos datos le sirven para su investigación.
+Cada ficha empieza por **qué preguntas puede contestar**, sigue con la unidad
+de observación y el período, después las advertencias, y al final los campos
+con su significado.
+
+También aparecen las fuentes que **todavía no están conectadas** —el censo y
+el MTPE—, con su estado. Saber que algo existe y falta también es información.
+
+**CÓMO FUNCIONA.** Un botón nuevo en cada automatización que despliega su
+metodología: los pasos uno por uno, las reglas con la evidencia de por qué son
+esas, qué archivos produce, y qué puede fallar con el mensaje de error y su
+causa.
+
+> Esto existe por una razón concreta: **que alguien pueda arreglar esto sin
+> que quien lo hizo esté presente.** Si el MEF cambia una columna dentro de
+> tres años, la persona que se siente frente a la laptop tiene que poder
+> entender qué hace el programa y por qué.
+
+**El diccionario de datos ahora sale de la misma fuente que la pantalla.**
+Antes el `DICCIONARIO.md` tenía su propio texto y habría terminado diciendo
+cosas distintas a la app. Ahora los dos leen lo mismo.
+
 ## 1.4.1
 
 **Arreglo: la pestaña de tablas derivadas podía caerse entera.** Si alguna
