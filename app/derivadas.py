@@ -20,6 +20,25 @@ sys.path.insert(0, os.path.join(RAIZ, "app"))
 import conjuntos, tema  # noqa: E402
 
 
+def _codigo_entero(col):
+    """Un codigo del MEF como entero, sin reventar con lo que venga sucio.
+
+    El CSV crudo escribe los rubros con cero ('00', '09', '18') y hay filas
+    con el codigo en blanco o con espacios: en 2007 y 2012 aparece
+    DEPARTAMENTO_EJECUTORA = ' '. Castear de frente tira ArrowInvalid y se
+    cae la corrida entera por un punado de filas sucias.
+
+    Lo no numerico queda en nulo, que no coincide con ningun filtro: esas
+    filas simplemente no entran, que es lo correcto.
+    """
+    import pyarrow as pa, pyarrow.compute as pc
+    if pa.types.is_integer(col.type):
+        return col
+    limpio = pc.utf8_trim_whitespace(pc.cast(col, pa.string()))
+    numerico = pc.match_substring_regex(limpio, "^[0-9]+$")
+    return pc.cast(pc.if_else(numerico, limpio, None), pa.int64())
+
+
 def _canon(tabla, col_rubro="RUBRO", col_tipo="TIPO_RECURSO"):
     """Filtra a canon gasifero. Acepta RUBRO como texto o entero.
 
@@ -27,12 +46,10 @@ def _canon(tabla, col_rubro="RUBRO", col_tipo="TIPO_RECURSO"):
     56.550 claves (anio, proyecto) sin una sola diferencia.
     """
     import pyarrow as pa, pyarrow.compute as pc
-    rubro = tabla[col_rubro]
-    if not pa.types.is_integer(rubro.type):
-        rubro = pc.cast(rubro, pa.int64())   # '08' y '8' castean al mismo 8
+    rubro = _codigo_entero(tabla[col_rubro])
     return tabla.filter(pc.and_(
         pc.equal(rubro, conjuntos.RUBRO_CANON),
-        pc.is_in(tabla[col_tipo],
+        pc.is_in(pc.utf8_trim_whitespace(pc.cast(tabla[col_tipo], pa.string())),
                  value_set=pa.array(conjuntos.TIPO_RECURSO_GASIFERO))))
 
 
@@ -407,7 +424,7 @@ def panel_distrital(gasto, destino, anios=None, avisar=print):
         "ANO_EJE", "MES_EJE", "PROVINCIA_EJECUTORA_NOMBRE",
         "DISTRITO_EJECUTORA_NOMBRE", "NIVEL_GOBIERNO", "MONTO_PIM",
         "MONTO_DEVENGADO", "RUBRO", "TIPO_RECURSO", "PRODUCTO_PROYECTO"])
-    g = g.filter(pc.and_(pc.equal(pc.cast(g["RUBRO"], pa.int64()), conjuntos.RUBRO_CANON),
+    g = g.filter(pc.and_(pc.equal(_codigo_entero(g["RUBRO"]), conjuntos.RUBRO_CANON),
                          pc.equal(g["NIVEL_GOBIERNO"], NIVEL_LOCAL)))
     if anios:
         g = g.filter(pc.is_in(g["ANO_EJE"], value_set=pa.array(list(anios))))
@@ -432,7 +449,7 @@ def panel_distrital(gasto, destino, anios=None, avisar=print):
         x["dev"] += d
         if mes == 12:
             x["dic"] += d
-        if tipo in gasif:
+        if (tipo or "").strip() in gasif:
             x["gas"] += d
         if cui and cui.startswith(conjuntos.PREFIJO_PROYECTO):
             x["proy"].add(cui)

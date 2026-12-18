@@ -1653,10 +1653,20 @@ La prueba definitiva son las otras 5 provincias, cuya capital tiene **otro
 nombre** —Canas/Yanaoca, Canchis/Sicuani, Chumbivilcas/Santo Tomás, La
 Convención/Quillabamba, Quispicanchi/Urcos—: **ninguna muestra la anomalía.**
 
-> Consecuencia: **todas las cifras per cápita de la página TERRITORIAL están
-> mal**. Dividen entre una población demasiado grande, así que subestiman. Y
-> el error no es parejo: golpea solo a 8 distritos de 116, justo los más
-> poblados.
+> **CORREGIDO el 18-12-2026 — esta conclusión estaba de más.** Se afirmó que
+> todas las cifras per cápita de TERRITORIAL estaban mal. **No lo están.** Al
+> re-verificar se comprobó que las cuatro tablas per cápita del tablero
+> —`base_unificada_completa PERCAPITA`, `canon percapita ultimo`,
+> `monto y poblacion` y `df_final_calculado`— usan la población **correcta**
+> en los 144 casos de distritos homónimos, sin una sola excepción. Paucartambo
+> 2009 figura con 12 955 habitantes en todas, que es el valor bueno.
+>
+> La tabla inflada existe y está mal —eso se verificó por tres vías—, pero la
+> referencia **un solo visual** y ninguna cuenta per cápita sale de ella. El
+> daño real era mucho menor de lo que se dijo.
+>
+> Queda la lección: medir que una tabla está rota no basta para afirmar qué
+> gráficos rompe. Hay que ir a ver quién la lee.
 
 ### 24.2 Estado de cada página
 
@@ -1665,13 +1675,17 @@ Convención/Quillabamba, Quispicanchi/Urcos—: **ninguna muestra la anomalía.*
 | RECAUDACIÓN | MEF ingresos | **sólida**, salvo `panel gasto municipal F1`, que no se pudo reproducir con ningún filtro |
 | GASTOS | MEF gasto | **sólida**, salvo `canon per capita`, que depende de la población rota |
 | INDICADOR FISCAL | MEF + proyectos | **sólida**, y sus tablas ya se generan solas |
-| INDICADOR TERRITORIAL | población INEI | **rota** (§24.1) |
+| INDICADOR TERRITORIAL | población INEI | **sólida**: usa la población correcta; la tabla inflada la lee un solo visual |
 | INDICADOR SOCIAL | panel de empleo | **sin verificar**: formal + informal ≠ ocupados en 624 de 1 235 filas |
 | INDICADOR ECONÓMICO | MTPE empleo formal | **sólida**, métrica verificada en 62 de 62 meses |
 | INDICADOR DE TRANSPARENCIA | RENAMU | **rota**: el índice se armó a criterio, sin análisis |
 | METODOLOGÍA | texto | sin datos |
 
 Dos páginas rotas, dos dependencias sin verificar, cuatro sólidas.
+
+> Ese recuento quedó desactualizado: ver §24.1 (TERRITORIAL no estaba rota),
+> §27 (SOCIAL sí lo está) y §28 (RECAUDACIÓN tampoco lo estaba). El recuento
+> bueno es el de §28.4.
 
 ### 24.3 El patrón
 
@@ -1956,3 +1970,76 @@ Los únicos sin par son **2007 y 2008**, los dos años del clasificador viejo
 **Cinco sólidas, una corregida, dos rotas.** De las dos rotas, una no tiene
 arreglo posible con fuentes existentes (el empleo distrital) y la otra
 necesita construir el dato desde el Portal de Transparencia.
+
+---
+
+## 29. Re-verificación desde otros ángulos
+
+Pedida el 18-12-2026 tras dos errores del mismo tipo. Encontró **un fallo
+latente, una exageración propia y cuatro confirmaciones.**
+
+### 29.1 Fallo latente: los códigos sucios tiraban la corrida
+
+`_canon()` casteaba `RUBRO` a entero sin más. Probado contra lo que puede
+venir:
+
+| Valor | Antes | Ahora |
+|---|---|---|
+| `'18'`, `'00'` | OK | OK |
+| `' 18'` | **ArrowInvalid** | OK |
+| `''` | **ArrowInvalid** | OK |
+| `'n/a'` | **ArrowInvalid** | OK |
+| nulo | OK | OK |
+
+No es hipotético: en 2007 y 2012 el MEF escribe `DEPARTAMENTO_EJECUTORA = ' '`.
+Un puñado de filas sucias habría tirado la pestaña entera de derivadas.
+
+`_codigo_entero()` deja en nulo lo que no sea numérico —así no coincide con
+ningún filtro, que es lo correcto— y `TIPO_RECURSO` se compara recortado.
+Verificado que el resultado sobre datos reales **no cambia**: las mismas
+1 679 614 filas de canon.
+
+### 29.2 Exageración propia: §24.1
+
+Ver la corrección ahí. Resumen: la tabla de población está inflada, eso se
+confirmó por tres vías, **pero ninguna cuenta per cápita del tablero la usa**.
+Se afirmó un daño mayor del real.
+
+### 29.3 Los códigos, contra el CSV crudo
+
+Lo que mis tablas derivadas leen es **mi** parquet, que conserva los códigos
+como texto del CSV. Así que lo que importa es el formato del origen, no el de
+los parquet de la Cámara:
+
+| Columna | En el CSV crudo | ¿Mi código aguanta? |
+|---|---|---|
+| `RUBRO` | `'00'`, `'09'`, `'18'` — con cero | sí, castea a entero |
+| `TIPO_RECURSO` | `'0'`, `'7'`, `'18'` — sin cero | sí, compara como texto |
+| `PRODUCTO_PROYECTO` | 7 caracteres, empieza en 1/2/3 | sí, `starts_with('2')` |
+| `PROVINCIA`/`DISTRITO_EJECUTORA` | `'01'` — con cero | sí, `_ubigeo()` rellena a 2 |
+
+### 29.4 Invariantes entre mis propias tablas
+
+`panel_distrital` y `panel_municipal` comparten las 2 013 claves, y:
+
+| Invariante | Violaciones |
+|---|---|
+| canon ≤ presupuesto municipal total | **0** |
+| gasífero ≤ canon | **0** |
+| diciembre ≤ devengado del año | **0** |
+| proyectos sin ejecución ≤ proyectos | **0** |
+
+### 29.5 Lo que se re-confirmó
+
+- `ultimos proyectos` sigue reproduciendo **56 550 de 56 550** claves después
+  de tocar `_canon()`.
+- La población corregida coincide con la que usa `base_unificada` en **1 404
+  de 1 404** distritos no homónimos.
+- El filtro de canon gasífero da las mismas 1 679 614 filas.
+
+### 29.6 Lo que esto enseña
+
+Los dos errores propios —el ubigeo sin rellenar y el alcance exagerado— son
+del mismo tipo: **concluir de una medición más de lo que la medición dice.**
+Que un cruce no coincida puede ser culpa del cruce. Que una tabla esté rota no
+significa que rompa un gráfico, mientras nadie compruebe quién la lee.
