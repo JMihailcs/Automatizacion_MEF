@@ -2063,3 +2063,67 @@ Los dos errores propios —el ubigeo sin rellenar y el alcance exagerado— son
 del mismo tipo: **concluir de una medición más de lo que la medición dice.**
 Que un cruce no coincida puede ser culpa del cruce. Que una tabla esté rota no
 significa que rompa un gráfico, mientras nadie compruebe quién la lee.
+
+---
+
+## 30. ¿Se puede sacar el empleo distrital del censo?
+
+Verificado el 18-12-2026 para decidir qué hacer con la página SOCIAL.
+
+### 30.1 Son tres censos, no dos
+
+| Censo | Base distrital | Estado |
+|---|---|---|
+| 2007 | REDATAM | viva |
+| 2017 | REDATAM distrital y por manzana | viva |
+| **2025** | `redatamcpv2025.inei.gob.pe` | **viva** |
+
+El Censo 2025 (XIII de Población) ya se levantó y su base distrital está
+publicada. O sea que la opción no deja el tablero con un dato de 2017: el
+punto más reciente es de hace un año.
+
+### 30.2 Las tres vías, probadas
+
+**Microdatos descargables — NO.** El portal de microdatos del INEI
+(`proyectos.inei.gob.pe/microdatos`) lista **78 encuestas** y **ninguna es el
+censo de población**. Hay CENAGRO, ENDES, ENAHO, censo penitenciario,
+universitario y económico; de población y vivienda, nada. Es coherente: el
+microdato censal no se distribuye, se consulta agregado.
+
+**REDATAM — sí, pero no es una API.** Responde en los tres censos
+(`RpWebEngine.exe/Portal?BASE=CPV2017DI`, `BASE=CPV2025DI`). Es un *frameset*
+con un motor de consulta por sesión del lado del servidor. No hay un endpoint
+que devuelva JSON como el del Banco de Inversiones (§19): automatizarlo
+significa manejar una aplicación web con estado.
+
+**Cuadros publicados — bloqueados al script.** `censos.inei.gob.pe/cpv2007/
+tabulados/` devuelve el cortafuegos del INEI:
+
+```
+Web Page Blocked!  URL: censos.inei.gob.pe/cpv2007/tabulados/
+Client IP: ...  Attack ID: 20000008
+```
+
+Un navegador pasa; un script no.
+
+### 30.3 La conclusión
+
+**No se automatiza como el Banco de Inversiones, y casi da igual.**
+
+La cadencia es generacional: tres puntos en veinte años, y el último acaba de
+publicarse. El siguiente censo será alrededor de 2035. Extraer a mano una vez
+por censo es perfectamente razonable —son tres extracciones en toda la vida
+del tablero— y encaja con lo que la app ya hace: el archivo se deja en la
+carpeta y `hallar_*()` lo reconoce por su esquema, igual que la población
+(§25.3).
+
+> El trabajo real no es automatizar: es **hacer la consulta bien una vez** y
+> dejar escrito qué variable del censo se usó y con qué recorte.
+
+### 30.4 De paso: el RENAMU sí es descargable
+
+En ese portal de microdatos **sí está** el RENAMU
+(«DIRECTORIO NACIONAL DE MUNICIPALIDADES DE CENTROS POBLADOS»). O sea que si
+alguna vez se quiere rehacer bien un índice de cumplimiento de reporte
+municipal —lo de §21.1, que estaba bien pensado—, el dato crudo se puede bajar.
+No sirve para medir transparencia (§23), pero para capacidad institucional sí.
