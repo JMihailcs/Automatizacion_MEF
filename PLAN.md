@@ -2127,3 +2127,91 @@ En ese portal de microdatos **sí está** el RENAMU
 alguna vez se quiere rehacer bien un índice de cumplimiento de reporte
 municipal —lo de §21.1, que estaba bien pensado—, el dato crudo se puede bajar.
 No sirve para medir transparencia (§23), pero para capacidad institucional sí.
+
+---
+
+## 31. Documentar para investigación, no solo para el tablero
+
+Encargo del 18-12-2026: estas tablas también se usan en estudios
+econométricos e investigaciones, no solo en el Power BI.
+
+Eso cambia qué significa «terminado». **Un tablero perdona la ambigüedad
+porque siempre hay alguien al lado para explicar; una regresión no.** Si un
+investigador cree que `MONTO_PIM` es el presupuesto vigente y filtra por un
+mes, su coeficiente sale mal y nadie se entera nunca.
+
+### 31.1 `DICCIONARIO.md`, al lado de los parquet
+
+`app/documentar.py` lo escribe en cada corrida de la pestaña de derivadas.
+Para cada tabla: **unidad de observación**, universo, definición de cada
+columna con su unidad, y los cuidados específicos.
+
+Se escribe aunque alguna tabla se haya omitido: también sirve saber que
+existe y por qué falta.
+
+### 31.2 Las seis trampas
+
+La parte que más vale. Son las que **no dan error** y cambian los resultados:
+
+1. **«Cusco» es dónde está registrada la unidad ejecutora**, no dónde ocurre
+   el gasto. La SUNAT recauda en Cusco y no aparece.
+2. **`MONTO_PIM` es el ajuste del mes**, no el presupuesto vigente. Filtrar
+   por un mes devuelve el ajuste. Hay meses negativos y no son errores.
+3. **El MEF revisa meses cerrados.** Dos descargas en fechas distintas no dan
+   lo mismo. Sin citar la fecha de corte, un resultado no es reproducible.
+4. **No existe una tasa de ejecución del canon gasífero** (§22.1).
+5. **La serie empieza en 2009**, no en 2004 (§17).
+6. **Los códigos son texto.** `'08'` debe seguir siendo `'08'`.
+
+### 31.3 Y lo que estos datos NO pueden responder
+
+Igual de importante, y es donde un investigador se mete en problemas:
+
+- **Empleo por distrito**: ninguna fuente peruana lo publica entre censos
+  (§27).
+- **Transparencia municipal**: el SIAF registra lo que se gastó, no si se
+  divulgó. El registro es obligatorio: una entidad aparece aunque no publique
+  nada (§23.1).
+- **Dónde ocurrió la actividad económica**: ver la trampa 1.
+
+### 31.4 Cómo citar
+
+El documento trae la cita sugerida, con la versión de la app que generó las
+tablas y el recordatorio de incluir la fecha de corte del MEF.
+
+---
+
+## 32. El empleo distrital del censo: viable
+
+Cerrando §30. REDATAM resultó más manejable de lo que parecía: el portal es
+una cáscara, pero detrás hay endpoints directos.
+
+```
+RpWebStats.exe/Dictionary?BASE=CPV2017DI&ITEM=DICPOB   las 74 variables de población
+RpWebStats.exe/AreaList?BASE=CPV2017DI&ITEM=AREAPOB    un valor POR ÁREA GEOGRÁFICA
+RpWebStats.exe/CrossTab?BASE=CPV2017DI                 cruces
+```
+
+`AreaList` es la pieza: devuelve un valor por área, o sea **por distrito**.
+
+### 32.1 Las variables existen
+
+| Variable | Qué pregunta |
+|---|---|
+| `C5P16` | La semana pasada, ¿trabajó por algún pago? |
+| `C5P17` | La semana pasada, ¿qué hacía? |
+| `C5P21` | En su centro de trabajo se desempeñó como: |
+| `C5P22` | En su centro de trabajo laboraron: |
+| `PET` | Población en edad de trabajar |
+
+`C5P16` da los ocupados. `C5P21` (categoría de ocupación) y `C5P22` (tamaño
+del centro de trabajo) son las dos mitades de la definición de informalidad
+del INEI. O sea que el corte formal/informal **sí se puede construir**, y por
+distrito.
+
+### 32.2 Qué falta
+
+Armar la consulta concreta para los tres censos y dejar escrito qué variable
+se usó y con qué recorte. Como son tres momentos en veinte años, hacerlo una
+vez por censo es razonable; el archivo se deja en la carpeta y la app lo
+reconoce por su esquema, igual que la población (§25.3).

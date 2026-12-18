@@ -21,8 +21,8 @@ import version  # noqa: E402
 # si se le escapa uno, la app falla recien al apretar el boton, que es el peor
 # momento para enterarse. Al agregar un modulo nuevo, agregarlo aqui.
 MIOS = ["actualizar", "banco", "cancelar", "conjuntos", "derivadas",
-        "descargar", "flujo", "grafico", "procesar", "registro", "rutas",
-        "stepper", "tema", "version"]
+        "descargar", "documentar", "flujo", "grafico", "procesar",
+        "registro", "rutas", "stepper", "tema", "version"]
 
 recurso = None
 if sys.platform == "win32":

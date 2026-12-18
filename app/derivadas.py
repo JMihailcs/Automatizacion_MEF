@@ -683,6 +683,11 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
         else:
             hechas.append((nombre, t.num_rows))
             marcar(i, "hecho", f"{tema.miles(t.num_rows)} filas")
+    # El diccionario se escribe SIEMPRE, aunque alguna tabla se haya omitido:
+    # tambien sirve saber que existe y por que falta.
+    import documentar
+    documentar.escribir(carpeta, dict(hechas), avisar=avisar)
+
     avisar("")
     avisar(f"Listo: {len(hechas)} tabla(s) en {carpeta}")
     if omitidas:
