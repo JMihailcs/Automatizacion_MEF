@@ -3,6 +3,51 @@
 Lo que cambia en cada versión, en orden. El instalador toma de acá las notas
 que se ven dentro de la app, en ACTUALIZACIONES.
 
+## 1.4.0
+
+**Una sola carpeta para todo.** Antes había que decirle a la aplicación dónde
+iba cada archivo por separado, y era fácil terminar con el parquet de ingresos
+en un sitio, el de gastos en otro y las tablas derivadas en un tercero. Ahora
+se elige **una carpeta** y ahí va todo lo que Power BI lee. El botón dice
+CARPETA en las tres pestañas.
+
+**No hay que volver a configurar nada.** Al abrir esta versión, la carpeta se
+deduce de lo que ya tenías elegido.
+
+**Y los archivos que no se descargan, se buscan ahí mismo.** La población del
+INEI y el volcado del Banco de Inversiones se dejan en esa carpeta y la
+aplicación los encuentra sola, por su contenido, sin importar cómo se llamen.
+
+**Se corrigió la población, y las cifras cambian.** La tabla que se venía
+usando daba para Cusco **1.777.650 habitantes en 2007**. El censo del INEI de
+ese año dice **1.171.403**: un 52 % de más.
+
+La causa: de las 13 provincias, 8 tienen un distrito capital que se llama
+igual que la provincia (Cusco, Anta, Calca, Acomayo, Espinar, Paruro,
+Paucartambo, Urubamba). En esos 8, el distrito cargaba la población de **toda
+la provincia**. El distrito de Cusco figuraba con 390.059 habitantes, más que
+su provincia entera.
+
+| | Antes | Ahora | Censo INEI |
+|---|---:|---:|---:|
+| Cusco, 2007 | 1.777.650 | **1.247.503** | 1.171.403 |
+| Distrito de Cusco, 2007 | 390.059 | **115.867** | 108.798 |
+
+> **Esto importa para quien ya esté usando el tablero.** Todas las cifras por
+> habitante estaban mal, y el error no era parejo: golpeaba solo a esos 8
+> distritos, justo los más poblados. Conviene revisar cualquier conclusión que
+> se haya sacado de ellas.
+
+**Dos tablas nuevas**, que se generan en la pestaña DERIVADAS:
+
+- **`poblacion_distrital`** — la población ya corregida, 116 distritos por 20 años.
+- **`panel_distrital`** — una fila por distrito y año con lo que recibió de
+  canon y qué hizo con eso: cuánto ejecutó, cuánto gastó en diciembre, cuántos
+  proyectos tiene y cuántos no movieron un sol en el año.
+
+**Un arreglo:** si la consulta al Banco de Inversiones estaba desactivada, la
+aplicación ignoraba el archivo del Banco aunque estuviera en la carpeta.
+
 ## 1.3.0
 
 **Pestaña nueva: TABLAS DERIVADAS.** Genera las tablas de apoyo que el tablero
