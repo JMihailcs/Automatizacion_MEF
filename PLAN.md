@@ -2037,7 +2037,27 @@ los parquet de la Cámara:
   de 1 404** distritos no homónimos.
 - El filtro de canon gasífero da las mismas 1 679 614 filas.
 
-### 29.6 Lo que esto enseña
+### 29.6 La prueba que faltaba: el pipeline entero contra su tabla
+
+Hasta ahora todo se había verificado sobre los parquet que trajo la Cámara.
+**Nunca se había comprobado que nuestro pipeline produjera lo mismo.** Se
+corrió completo para ingreso 2024 —bajando el CSV del MEF, filtrando Cusco
+por el código `'08'`, escribiendo el parquet— y se comparó:
+
+| | Nuestro pipeline | Su tabla | Diferencia |
+|---|---:|---:|---:|
+| Filas | 56 282 | 56 282 | **0** |
+| `MONTO_PIA` | 5 023 610 485 | 5 023 610 485 | **0** |
+| `MONTO_PIM` | 6 407 285 779 | 6 407 285 779 | **0** |
+| `MONTO_RECAUDADO` | 8 018 855 179 | 8 018 855 179 | **0** |
+
+Y mes a mes, los doce, **al sol**.
+
+Eso valida de una sola vez la descarga, el filtro de Cusco, el mapeo de
+columnas, la escritura del parquet y las reglas de agregación. Era la
+suposición más grande que quedaba sin probar.
+
+### 29.7 Lo que esto enseña
 
 Los dos errores propios —el ubigeo sin rellenar y el alcance exagerado— son
 del mismo tipo: **concluir de una medición más de lo que la medición dice.**
