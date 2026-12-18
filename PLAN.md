@@ -1756,3 +1756,39 @@ El usuario deja el archivo ahí y la app lo encuentra, se llame como se llame.
 > archivo del Banco, no solo si se salía a preguntar. Con la consulta
 > desactivada se ignoraba un archivo que estaba ahí. Corregido: ahora decide
 > solo si se consulta.
+
+---
+
+## 26. v1.4.0
+
+Publicada el 18-12-2026. Entra la población corregida (§25.1), las dos tablas
+nuevas —`poblacion_distrital` y `panel_distrital` (§22)— y la carpeta única
+(§25.2).
+
+> **Es una versión que cambia números que ya se estaban mirando.** No agrega
+> una función: corrige cifras per cápita que estaban mal desde el principio.
+> Conviene que llegue a la máquina de la Cámara antes de que alguien decida
+> algo con ellas.
+
+### 26.1 Al publicar
+
+El `push` del tag lo rechazó GitHub con un *Internal Server Error*. `main`
+había subido bien; el tag entró al reintentar, sin tocar nada. Si vuelve a
+pasar: comprobar `origin/main` antes de deshacer nada, porque lo normal es
+que solo haya fallado el tag.
+
+### 26.2 Lo que queda por delante
+
+| | Qué | Estado |
+|---|---|---|
+| 1 | Población correcta | **hecho** |
+| 2 | Transparencia (Portal de Transparencia Estándar) | pendiente |
+| 3 | Verificar el panel de empleo (página SOCIAL) | pendiente |
+| 4 | `panel gasto municipal F1` (página RECAUDACIÓN) | pendiente |
+
+Y de antes: el MTPE (los `.dta` de STATA), el MEF 2004-2008 con el
+clasificador viejo, y conectar Power BI, que se dejó para el final.
+
+El orden que conviene es **3 antes que 2**: el 3 es rápido y completa el
+diagnóstico de las 8 páginas; el 2 es el que más trabajo tiene. Terminar de
+saber qué está roto antes de arreglar lo más caro.
