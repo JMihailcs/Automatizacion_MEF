@@ -293,9 +293,9 @@ TODOS = [
          ]),
 
     Dato("censo_empleo", "Censo · Empleo por distrito",
-         "Población ocupada por distrito, y el corte entre empleo formal e "
-         "informal, en los años de censo.",
-         fuente="INEI · Censos 2007, 2017 y 2025 (REDATAM)",
+         "Población ocupada por distrito, según categoría de ocupación y "
+         "tamaño del centro de trabajo, en los años de censo.",
+         fuente="INEI · Censos 2007 y 2017 (REDATAM)",
          url="https://censos2017.inei.gob.pe/redatam/",
          unidad="un distrito, un año censal y una categoría",
          periodo="2007 y 2017",
@@ -315,8 +315,9 @@ TODOS = [
                                     "hace por tamaño del centro de trabajo"),
              ("CATEGORIA", "texto", "la categoría tal como la escribe el censo"),
              ("GRUPO", "texto", "agrupación descriptiva: `asalariado`, "
-                                "`independiente` o `no remunerado`. Solo "
-                                "aplica a la dimensión `categoria`"),
+                                "`independiente`, `no remunerado` o "
+                                "`trabajador del hogar`. Solo aplica"
+                                " a la dimensión `categoria`"),
              ("PERSONAS", "personas", "cuántas hay en esa celda"),
              ("OCUPADOS_DISTRITO", "personas", "los que declararon haber "
                                                "trabajado por algún pago"),

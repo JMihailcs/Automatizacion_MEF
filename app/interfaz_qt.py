@@ -624,7 +624,7 @@ class Ventana(QWidget):
         b.setCheckable(True)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setToolTip("Tablas que el tablero calcula a partir de ingreso y "
-                     "gasto. No descarga nada.")
+                     "gasto, más el Banco de Inversiones y los censos.")
         b.clicked.connect(lambda _=False: self._cambiar_conjunto(CLAVE_DERIVADAS))
         self.tabs[CLAVE_DERIVADAS] = b
         h.addWidget(b)
@@ -702,7 +702,7 @@ class Ventana(QWidget):
         self.m_pim.setVisible(False)
         self.t1.setText("TABLAS")
         self.t2.setText("DERIVADAS")
-        self.sub.setText("Calculadas desde ingreso y gasto. No descarga nada.")
+        self.sub.setText("Desde ingreso y gasto, más el Banco de Inversiones y los censos del INEI.")
         for m in (self.m_pia, self.m_pim, self.m_pri, self.m_filas):
             m.poner("—")
         self.m_pri.poner_etiqueta("Filas")

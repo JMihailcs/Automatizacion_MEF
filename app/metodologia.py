@@ -165,8 +165,8 @@ TODOS = [
     Metodo(
         "derivadas", "Tablas derivadas",
         "No descarga nada del MEF: recalcula las tablas de apoyo a partir de "
-        "los dos parquet ya generados. Lo único que sale a la red es la "
-        "consulta al Banco de Inversiones.",
+        "los dos parquet ya generados. Lo único que sale a la red son las "
+        "consultas al Banco de Inversiones y a los censos del INEI.",
         pasos=[
             ("1 · BANCO DE INVERSIONES",
              "Consulta la ficha de cada proyecto, uno por uno, en la consulta "
@@ -188,7 +188,11 @@ TODOS = [
              "concentración en diciembre, proyectos parados."),
             ("8 · PRESUPUESTO MUNICIPAL",
              "El presupuesto completo de cada municipalidad, todos los rubros."),
-            ("9 · POBLACIÓN",
+            ("9 · CENSO",
+             "Trabajadores por distrito en los censos 2007 y 2017, desde "
+             "REDATAM, el sistema de consultas del INEI. Se descarga una sola "
+             "vez: un censo cerrado no cambia."),
+            ("10 · POBLACIÓN",
              "Se queda solo con las filas de distrito del archivo del INEI."),
         ],
         reglas=[
@@ -233,6 +237,7 @@ TODOS = [
             ("ultimos proyectos.parquet", "canon gasífero por proyecto y año"),
             ("panel_distrital.parquet", "el estado de cada distrito"),
             ("panel_municipal.parquet", "el presupuesto municipal completo"),
+            ("censo_empleo.parquet", "empleo por distrito, 2007 y 2017"),
             ("poblacion_distrital.parquet", "población corregida"),
             ("DICCIONARIO.md", "qué es cada tabla y cada campo, para quien "
                                "use estos datos sin abrir el tablero"),
@@ -245,6 +250,11 @@ TODOS = [
              "Ese dato no se puede descargar. Hay que dejar el archivo del "
              "INEI en la carpeta de salida; el programa lo reconoce por sus "
              "columnas, no por su nombre."),
+            ("«se omite: el INEI no respondió bien»",
+             "El portal del censo está caído o cambió. Las demás tablas salen "
+             "igual y se reintenta en la próxima corrida. Si pasa siempre, "
+             "revisar `app/censo.py`: ahí están las direcciones y los campos "
+             "del formulario."),
             ("El Banco de Inversiones tarda muchísimo",
              "Son 20 000 consultas la primera vez. Es esperado. Se corta y se "
              "retoma sin perder lo avanzado."),
@@ -253,8 +263,9 @@ TODOS = [
              "Las otras 13 columnas salen igual del MEF."),
         ],
         codigo=[
-            ("app/derivadas.py", "las nueve tablas y sus reglas"),
+            ("app/derivadas.py", "las diez tablas y sus reglas"),
             ("app/banco.py", "la consulta al Banco de Inversiones"),
+            ("app/censo.py", "la consulta a los censos del INEI"),
             ("app/documentar.py", "el diccionario de datos"),
             ("app/catalogo.py", "qué es cada fuente, para la pantalla DATOS"),
         ]),

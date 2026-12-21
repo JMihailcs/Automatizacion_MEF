@@ -2279,8 +2279,8 @@ corte de ese tipo sería una convención nuestra — y este proyecto ya tuvo un
 índice inventado que nadie pudo reproducir (§21).
 
 Lo que se entrega es la categoría de ocupación tal como la escribe el censo,
-más una agrupación **descriptiva** en `asalariado`, `independiente` y
-`no remunerado`, y aparte el tamaño del centro de trabajo. Con eso el
+más una agrupación **descriptiva** en `asalariado`, `independiente`,
+`no remunerado` y `trabajador del hogar` (corregido en §34), y aparte el tamaño del centro de trabajo. Con eso el
 investigador construye su propia definición y la escribe.
 
 > **Un detalle que confunde si no se avisa:** `OCUPADOS_DISTRITO` no es la
@@ -2297,3 +2297,22 @@ ocupados de 2017**.
 
 `_normalizar()` quita la marca de género y los acentos antes de comparar, y
 `probar_censo.py` comprueba las doce escrituras de las dos versiones.
+
+---
+
+## 34. v1.6.0: el censo, listo para publicarse
+
+Revisado el 21-12-2026 con una descarga real. Los totales de §33.3 se
+reproducen: 108 y 112 distritos, 310 976 y 401 778 ocupados, 2 200 filas, en
+unos 10 segundos. Antes de publicar se corrigieron cuatro cosas:
+
+1. **«Trabajador del hogar» estaba en `no remunerado`.** Es empleo doméstico
+   en casa ajena y se paga. Eran 8 115 personas en 2007 y 3 167 en 2017. Ahora
+   es un grupo propio. La prueba anterior daba por bueno el error.
+2. **Si el INEI no respondía, se caía la corrida entera**, y se perdían la
+   población y el diccionario, que van después. Ahora se omite y se avisa.
+3. **Se volvía a descargar en cada corrida.** Un censo cerrado no cambia: se
+   reutiliza el archivo. `REGLAS` en `censo.py` obliga a rehacerlo si cambia
+   lo que se escribe. Una respuesta incompleta no se guarda.
+4. **El catálogo prometía un corte formal/informal y el censo 2025**, que la
+   tabla no trae (§33.1 y §33.4).

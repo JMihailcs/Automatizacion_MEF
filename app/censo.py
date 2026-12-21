@@ -20,7 +20,7 @@ No es una API: es un formulario que renderiza a un archivo temporal por
 sesion. Se abre sesion, se manda el POST y se lee el temporal que indica el
 iframe de la respuesta.
 """
-import datetime, os, re, ssl, sys, urllib.parse, urllib.request
+import datetime, http.client, os, re, ssl, sys, urllib.parse, urllib.request
 from html import unescape
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -216,10 +216,13 @@ def _numero(s):
 # censo no haya preguntado. Quien investigue decide su propia definicion a
 # partir de las categorias y del tamano del centro de trabajo, que van en la
 # misma tabla.
+# "Trabajador del hogar" va aparte: es empleo domestico en casa ajena y SE
+# PAGA. Meterlo en "no remunerado" contaba como trabajo sin sueldo a 8 115
+# personas en 2007 y 3 167 en 2017.
 GRUPOS = {
+    "trabajador del hogar": ("trabajador del hogar",),
     "independiente": ("independiente", "cuenta propia", "empleador", "patrono"),
-    "no remunerado": ("familiar no remunerado", "negocio de un familiar",
-                      "del hogar"),
+    "no remunerado": ("familiar no remunerado", "negocio de un familiar"),
     "asalariado":    ("empleado", "obrero"),
 }
 
@@ -240,16 +243,52 @@ def _normalizar(texto):
 
 
 def agrupar(categoria):
-    """La categoria del censo, en uno de los tres grupos descriptivos.
-
-    El orden importa: "trabajador del hogar" tambien contiene "trabajador",
-    asi que lo mas especifico se prueba primero.
-    """
+    """La categoria del censo, en uno de los cuatro grupos descriptivos."""
     c = _normalizar(categoria)
     for grupo, marcas in GRUPOS.items():
         if any(_normalizar(m) in c for m in marcas):
             return grupo
     return "otro"
+
+
+# Sube cuando cambia lo que se escribe en la tabla: un archivo hecho con otras
+# reglas se vuelve a generar en vez de reutilizarse.
+REGLAS = "2"
+
+
+def guardada(destino):
+    """La tabla ya generada, si sirve. None si falta, esta rota o es vieja."""
+    import pyarrow as pa, pyarrow.parquet as pq
+    try:
+        t = pq.read_table(destino)
+    except (OSError, pa.ArrowException):
+        return None
+    if (t.schema.metadata or {}).get(b"reglas") != REGLAS.encode():
+        return None
+    return t if t.num_rows else None
+
+
+def traer(destino, avisar=print, cancelado=None):
+    """La tabla del censo, consultando al INEI solo si hace falta.
+
+    Un censo cerrado no cambia: con tenerlo una vez alcanza. Y si el INEI no
+    responde se devuelve None, para que las demas tablas salgan igual.
+    """
+    avisar = avisar or (lambda *_: None)
+    t = guardada(destino)
+    if t is not None:
+        avisar("     ya estaba descargado; un censo cerrado no cambia.")
+        return t
+    try:
+        return tabla(destino, avisar=avisar, cancelado=cancelado)
+    except (OSError, http.client.HTTPException, SinDatos) as e:
+        avisar(f"     se omite: el INEI no respondió bien ({e}). "
+               "Se reintenta en la próxima corrida.")
+        return None
+
+
+class SinDatos(Exception):
+    """El INEI respondio, pero sin la tabla que se pidio."""
 
 
 def tabla(destino, avisar=print, cancelado=None):
@@ -273,9 +312,15 @@ def tabla(destino, avisar=print, cancelado=None):
             ocupados[ubigeo] = next(
                 (n for k, n in v.items() if k.lower().startswith(("sí", "si"))),
                 None)
+        if not ocupados or None in ocupados.values():
+            raise SinDatos(f"censo {c.anio}: ocupados por distrito")
         revisar(cancelado)
         for dim, clave in (("categoria", "categoria"), ("tamano", "tamano")):
-            for ubigeo, nombre, valores in consultar(c, clave, avisar=None):
+            respuesta = consultar(c, clave, avisar=None)
+            # una respuesta a medias no se guarda: quedaria como definitiva
+            if ({u for u, _, v in respuesta if v} != set(ocupados)):
+                raise SinDatos(f"censo {c.anio}: {clave} por distrito")
+            for ubigeo, nombre, valores in respuesta:
                 for categoria, personas in valores.items():
                     filas.append((c.anio, ubigeo, nombre, dim, categoria,
                                   agrupar(categoria) if dim == "categoria"
@@ -284,7 +329,7 @@ def tabla(destino, avisar=print, cancelado=None):
             revisar(cancelado)
         n = len({f[1] for f in filas if f[0] == c.anio})
         avisar(f"     censo {c.anio}: {n} distritos, "
-               f"{sum(ocupados.values() or [0]):,} ocupados")
+               f"{sum(ocupados.values()):,} ocupados")
 
     col = lambda i, t: pa.array([f[i] for f in filas], t)  # noqa: E731
     t = pa.table({
@@ -304,6 +349,7 @@ def tabla(destino, avisar=print, cancelado=None):
                            "no pregunta por beneficios laborales ni registro "
                            "de la empresa, que es lo que lo define. GRUPO es "
                            "una agrupacion DESCRIPTIVA de las categorias"),
+        "reglas": REGLAS,
         "generado": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
     })
     os.makedirs(os.path.dirname(os.path.abspath(destino)) or ".", exist_ok=True)

@@ -3,6 +3,26 @@
 Lo que cambia en cada versión, en orden. El instalador toma de acá las notas
 que se ven dentro de la app, en ACTUALIZACIONES.
 
+## 1.6.0
+
+**Tabla nueva: `censo_empleo`.** Cuántas personas trabajan en cada distrito de
+Cusco, según los censos de 2007 y 2017: por categoría de ocupación (empleado,
+obrero, independiente...) y por tamaño del centro de trabajo. Se descarga del
+INEI con el resto de las tablas derivadas, en unos segundos.
+
+Está pensada para reemplazar a la tabla de empleo del tablero, que contaba 2,2 veces más
+ocupados que el censo y tenía distritos con más trabajadores que habitantes.
+
+**Lo que conviene saber antes de usarla:**
+
+- Son **dos momentos**, no una serie anual. El censo 2025 todavía no trae las
+  preguntas de empleo.
+- **No separa empleo formal e informal**, porque el censo no lo pregunta.
+
+**Se descarga una sola vez**, porque un censo cerrado no cambia. Y si el portal
+del INEI está caído, las demás tablas se generan igual y ésta se reintenta en
+la próxima corrida.
+
 ## 1.5.0
 
 **La aplicación se llama ahora CEE Datos.** Dejó de ser solo del MEF: también

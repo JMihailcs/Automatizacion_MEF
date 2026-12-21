@@ -7,7 +7,7 @@ Cámara de Comercio del Cusco, las deja listas para Power BI y para análisis, y
 ## Qué hace
 
 **AUTOMATIZACIONES** — descarga y procesa. Ingresos y gastos del MEF filtrados
-a Cusco, y nueve tablas derivadas que se calculan a partir de ellos. Cada
+a Cusco, y diez tablas derivadas, con el Banco de Inversiones y los censos. Cada
 pestaña tiene un botón **CÓMO FUNCIONA** que muestra los pasos, las reglas con
 su evidencia, qué produce y qué puede fallar.
 

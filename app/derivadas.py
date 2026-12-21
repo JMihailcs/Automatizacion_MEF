@@ -669,7 +669,7 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
                                                      ruta("panel_municipal"),
                                                      avisar=avisar)),
         ("censo_empleo", lambda: (
-            __import__("censo").tabla(ruta("censo_empleo"), avisar=avisar,
+            __import__("censo").traer(ruta("censo_empleo"), avisar=avisar,
                                       cancelado=cancelado)
             if consultar_censo else
             avisar("     se omite: solo se consulta si se pide."))),
