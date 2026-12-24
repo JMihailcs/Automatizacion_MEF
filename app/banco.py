@@ -20,7 +20,8 @@ Un CUI que no esta en el Banco devuelve [] y aca se guarda como
 'NO REGISTRADO', que es exactamente lo que hizo quien armo el archivo
 original: de sus 54.915 CUI, 13.634 salieron asi.
 """
-import datetime, json, os, ssl, sys, time, urllib.error, urllib.parse, urllib.request
+import collections, concurrent.futures, datetime, json, os, ssl, sys, time
+import urllib.error, urllib.parse, urllib.request
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "app"))
@@ -36,6 +37,14 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 PAUSA = 0.25          # entre consultas, para no castigar el servidor
 INTENTOS = 4
 ESPERA_MIN = 3
+
+# Consultas a la vez. Con una sola, ~20 000 CUI son hora y media; con 4, unos
+# 40 minutos. No se sube mas: es un servidor publico. Si empieza a fallar se
+# baja sola hasta 1 y se alarga la pausa (ver _Ritmo); cuando vuelve a
+# responder bien, recupera de a poco.
+PARALELO = 4
+PAUSA_MAX = 5.0       # techo de la pausa cuando el servidor anda mal
+SANAS_PARA_SUBIR = 50 # respuestas buenas seguidas para recuperar un paso
 
 # Nuestra columna  <-  campo del API
 CAMPOS = {
@@ -149,18 +158,64 @@ def _fila(cui, d):
     return f
 
 
+# ------------------------------------------------------------------ el ritmo
+class _Ritmo:
+    """Cuantas consultas a la vez y cuanta pausa, segun como responde el MEF.
+
+    Un error (timeout, conexion cortada, 429, 5xx) parte a la mitad las
+    consultas simultaneas y duplica la pausa. SANAS_PARA_SUBIR respuestas
+    buenas seguidas suben una consulta y acercan la pausa a la normal. Nunca
+    pasa de `maximo` ni baja de 1.
+    """
+
+    def __init__(self, maximo=PARALELO, pausa=PAUSA):
+        self.maximo = max(1, int(maximo))
+        self.base = max(0.0, float(pausa))
+        self.limite = self.maximo
+        self.pausa = self.base
+        self.sanas = 0
+
+    def bien(self):
+        self.sanas += 1
+        if self.sanas >= SANAS_PARA_SUBIR:
+            self.sanas = 0
+            self.limite = min(self.maximo, self.limite + 1)
+            self.pausa = max(self.base, self.pausa / 2)
+
+    def mal(self):
+        self.sanas = 0
+        self.limite = max(1, self.limite // 2)
+        self.pausa = min(PAUSA_MAX, max(self.pausa * 2, self.base, 0.5))
+
+
+def _una(cui, ctx, pausa, consulta):
+    """Un intento, sin reintentos: los reintentos los decide traer()."""
+    try:
+        return cui, consulta(cui, ctx=ctx, intentos=1), None
+    except RuntimeError as e:
+        return cui, None, e
+    finally:
+        if pausa:
+            time.sleep(pausa)
+
+
 # ------------------------------------------------------------------ el lote
 def _ruta_cache(destino):
     return destino + ".parcial.jsonl"
 
 
 def traer(cuis, destino, avisar=print, progreso=None, cancelado=None,
-          pausa=PAUSA, reconsultar_no_registrados=False):
+          pausa=PAUSA, reconsultar_no_registrados=False, paralelo=PARALELO):
     """Consulta una lista de CUI y escribe el parquet.
 
     Es REANUDABLE: cada respuesta se anexa a un .jsonl al lado del destino.
-    Son ~20.000 consultas, cerca de hora y media; si se corta a la mitad, al
-    volver arranca donde iba en vez de empezar de cero.
+    Son ~20.000 consultas; si se corta a la mitad, al volver arranca donde
+    iba en vez de empezar de cero.
+
+    Hace hasta `paralelo` consultas a la vez (4: unos 40 minutos la primera
+    vez en lugar de hora y media) y frena sola si el servidor empieza a
+    fallar. Solo este hilo escribe el .jsonl, asi que las lineas nunca se
+    mezclan.
     """
     import pyarrow as pa, pyarrow.parquet as pq
     avisar = avisar or (lambda *_: None)
@@ -200,26 +255,57 @@ def traer(cuis, destino, avisar=print, progreso=None, cancelado=None,
     avisar(f"     por consultar: {len(faltan):,} de {len(cuis):,}")
     ctx = _contexto()
     nuevos = fallidos = 0
+    ritmo = _Ritmo(paralelo, pausa)
+    # (cui, intentos hechos, no antes de)
+    pendientes = collections.deque((c, 0, 0.0) for c in faltan)
+    en_vuelo = {}
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=ritmo.maximo)
     try:
         with open(cache, "a", encoding="utf-8") as f:
-            for i, cui in enumerate(faltan, 1):
+            while pendientes or en_vuelo:
                 revisar(cancelado)
-                try:
-                    r = consultar(cui, ctx=ctx, cancelado=cancelado)
-                except RuntimeError as e:
-                    fallidos += 1
-                    avisar(f"     {e}")
+                ahora = time.monotonic()
+                girados = 0
+                while (pendientes and len(en_vuelo) < ritmo.limite
+                       and girados < len(pendientes)):
+                    cui, hechos_n, no_antes = pendientes.popleft()
+                    if no_antes > ahora:
+                        pendientes.append((cui, hechos_n, no_antes))
+                        girados += 1
+                        continue
+                    fut = pool.submit(_una, cui, ctx, ritmo.pausa, consultar)
+                    en_vuelo[fut] = (cui, hechos_n)
+                if not en_vuelo:
+                    time.sleep(0.2)          # todo lo que queda espera turno
                     continue
-                hechos[cui] = r
-                f.write(json.dumps(r, ensure_ascii=False) + "\n")
-                nuevos += 1
-                if nuevos % 200 == 0:
-                    f.flush()
-                if progreso:
-                    progreso(len(hechos), len(cuis))
-                time.sleep(pausa)
+                listos, _ = concurrent.futures.wait(
+                    en_vuelo, timeout=0.5,
+                    return_when=concurrent.futures.FIRST_COMPLETED)
+                for fut in listos:
+                    cui, hechos_n = en_vuelo.pop(fut)
+                    _, r, error = fut.result()
+                    if error is not None:
+                        ritmo.mal()
+                        hechos_n += 1
+                        if hechos_n < INTENTOS:
+                            pendientes.append((cui, hechos_n, time.monotonic()
+                                               + ESPERA_MIN * hechos_n))
+                        else:
+                            fallidos += 1
+                            avisar(f"     {error}")
+                        continue
+                    ritmo.bien()
+                    hechos[cui] = r
+                    f.write(json.dumps(r, ensure_ascii=False) + "\n")
+                    nuevos += 1
+                    if nuevos % 200 == 0:
+                        f.flush()
+                    if progreso:
+                        progreso(len(hechos), len(cuis))
     finally:
-        pass
+        # al cancelar no se espera a las consultas en curso: lo que respondan
+        # se pierde y se vuelve a pedir la proxima vez, que es lo seguro
+        pool.shutdown(wait=False, cancel_futures=True)
 
     filas = [hechos[c] for c in cuis if c in hechos]
     def _col(col):
