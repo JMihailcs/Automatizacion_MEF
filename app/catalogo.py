@@ -173,8 +173,9 @@ TODOS = [
          cuidado=[
              "`NO REGISTRADO` significa que ese código no está en el Banco, no "
              "que el proyecto no exista. Pasa con códigos de la época del SNIP.",
-             "La primera descarga tarda cerca de hora y media: son unas 20 000 "
-             "consultas, una por proyecto. Se puede cortar y seguir después.",
+             "La primera descarga tarda unos 40 minutos: son unas 20 000 "
+             "consultas, una por proyecto, hasta 4 a la vez. Se puede cortar y "
+             "seguir después.",
          ]),
 
     Dato("panel_distrital", "Canon por distrito",

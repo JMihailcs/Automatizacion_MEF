@@ -1314,14 +1314,21 @@ vacía en las 54 915 filas, así que no se pierde nada.
 
 ### 19.4 Cómo se comporta
 
-Son ~20 000 consultas, cerca de hora y media la primera vez. Por eso:
+Son ~20 000 consultas. Una por una eran cerca de hora y media la primera vez;
+con 4 a la vez son unos 40 minutos. Por eso:
 
 - **Reanudable.** Cada respuesta se anexa a un `.jsonl` al lado del parquet.
   Si se corta a la mitad, al volver arranca donde iba.
 - **Incremental.** Las corridas siguientes leen el parquet anterior y solo
   piden los CUI nuevos: un puñado al mes, segundos en vez de horas.
-- **Con pausa de 0,25 s** entre consultas, y 4 reintentos con espera creciente.
-  No es un sitio que convenga castigar.
+- **Hasta 4 consultas a la vez** (`PARALELO`), cada una con pausa de 0,25 s
+  después de responder, y 4 intentos por CUI con espera creciente. No es un
+  sitio que convenga castigar, así que el ritmo se adapta solo: cada error
+  parte a la mitad las consultas simultáneas y duplica la pausa (tope 5 s);
+  50 respuestas buenas seguidas recuperan un paso. Solo el hilo principal
+  escribe el `.jsonl`, así que las líneas nunca se mezclan; al cancelar, lo
+  que estaba en vuelo se descarta y se vuelve a pedir la próxima vez.
+  Cubierto por `pruebas/probar_banco.py`, sin salir a la red.
 - `reconsultar_no_registrados=True` vuelve a mirar los que no estaban, porque
   un proyecto puede entrar al Banco después.
 

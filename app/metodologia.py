@@ -169,9 +169,10 @@ TODOS = [
         "consultas al Banco de Inversiones y a los censos del INEI.",
         pasos=[
             ("1 · BANCO DE INVERSIONES",
-             "Consulta la ficha de cada proyecto, uno por uno, en la consulta "
-             "pública del MEF. La primera vez son unas 20 000 consultas, "
-             "cerca de hora y media. Se puede cortar y seguir: cada respuesta "
+             "Consulta la ficha de cada proyecto en la consulta pública del "
+             "MEF, hasta 4 a la vez. La primera vez son unas 20 000 consultas, "
+             "unos 40 minutos; si el servidor empieza a fallar, la app baja "
+             "sola el ritmo. Se puede cortar y seguir: cada respuesta "
              "se guarda apenas llega. Las veces siguientes solo pide los "
              "proyectos nuevos."),
             ("2-4 · DIMENSIONES",
@@ -256,8 +257,10 @@ TODOS = [
              "revisar `app/censo.py`: ahí están las direcciones y los campos "
              "del formulario."),
             ("El Banco de Inversiones tarda muchísimo",
-             "Son 20 000 consultas la primera vez. Es esperado. Se corta y se "
-             "retoma sin perder lo avanzado."),
+             "Son 20 000 consultas la primera vez, unos 40 minutos. Si tarda "
+             "mucho más, el servidor del MEF está respondiendo mal y la app "
+             "bajó el ritmo a propósito. Se corta y se retoma sin perder lo "
+             "avanzado."),
             ("Las columnas del Banco salen vacías",
              "No se consultó todavía, o el proyecto no está registrado ahí. "
              "Las otras 13 columnas salen igual del MEF."),
