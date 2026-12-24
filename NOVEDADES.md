@@ -3,6 +3,16 @@
 Lo que cambia en cada versión, en orden. El instalador toma de acá las notas
 que se ven dentro de la app, en ACTUALIZACIONES.
 
+## 1.6.1
+
+**El Banco de Inversiones se descarga mucho más rápido.** Ahora hace hasta 4
+consultas a la vez en lugar de una por una: la primera descarga completa pasa
+de más de dos horas a unos 40 minutos.
+
+Si el servidor del MEF empieza a fallar, la aplicación baja sola el ritmo y lo
+recupera cuando vuelve a responder bien. Se sigue pudiendo cortar y retomar
+sin perder lo avanzado, y las veces siguientes solo pide los proyectos nuevos.
+
 ## 1.6.0
 
 **Tabla nueva: `censo_empleo`.** Cuántas personas trabajan en cada distrito de

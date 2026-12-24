@@ -67,6 +67,7 @@ jobs:
           python pruebas/probar_config.py
           python pruebas/probar_catalogo.py
           python pruebas/probar_censo.py
+          python pruebas/probar_banco.py
 
       # Lo que mas duele en este proyecto es que falte un modulo que se
       # importa tarde: compila, instala, y revienta al apretar el boton.
