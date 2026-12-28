@@ -24,7 +24,8 @@ import tema
 
 PUNTO = {catalogo.AUTOMATICA: tema.OK,
          catalogo.ARCHIVO: tema.AVISO,
-         catalogo.NO_CONECTADA: tema.TINTA_TENUE}
+         catalogo.NO_CONECTADA: tema.TINTA_TENUE,
+         catalogo.FIJA: tema.TINTA_SUAVE}
 
 
 class FilaFuente(QPushButton):
@@ -62,6 +63,70 @@ class FilaFuente(QPushButton):
         s.setStyleSheet(f"color:{tema.TINTA_TENUE};")
         col.addWidget(s)
         c.addLayout(col, 1)
+
+
+class GrupoTema(QWidget):
+    """Un tema plegable: cabecera con conteo + las filas de sus fichas.
+
+    Plegado o desplegado es solo para no perderse entre 25 fichas; el
+    filtro de arriba (todas / solo las que se actualizan) decide ADEMAS
+    que fila se ve dentro del grupo, y si no queda ninguna el grupo entero
+    se esconde.
+    """
+
+    def __init__(self, etiqueta, filas, mono, sans, padre=None):
+        super().__init__(padre)
+        self.filas = filas             # [FilaFuente, ...]
+        self.abierto = True
+
+        c = QVBoxLayout(self)
+        c.setContentsMargins(0, 0, 0, 0)
+        c.setSpacing(2)
+
+        self.cabecera = QPushButton()
+        self.cabecera.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.cabecera.setFlat(True)
+        self.cabecera.setStyleSheet(
+            f"text-align:left; border:none; background:transparent; "
+            f"color:{tema.TINTA_SUAVE}; padding:8px 4px;")
+        self._etiqueta = etiqueta
+        f = QFont(mono, 8)
+        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.0)
+        f.setWeight(QFont.Weight.DemiBold)
+        self.cabecera.setFont(f)
+        self.cabecera.clicked.connect(self._alternar)
+        c.addWidget(self.cabecera)
+
+        self.cuerpo = QWidget()
+        cc = QVBoxLayout(self.cuerpo)
+        cc.setContentsMargins(0, 0, 0, 0)
+        cc.setSpacing(2)
+        for fila in filas:
+            cc.addWidget(fila)
+        c.addWidget(self.cuerpo)
+
+        self._refrescar_cabecera()
+
+    def _alternar(self):
+        self.abierto = not self.abierto
+        self.cuerpo.setVisible(self.abierto)
+        self._refrescar_cabecera()
+
+    def _refrescar_cabecera(self):
+        flecha = "▾" if self.abierto else "▸"
+        visibles = sum(1 for f in self.filas if f.isVisible())
+        self.cabecera.setText(f"{flecha}  {self._etiqueta.upper()}  "
+                               f"({visibles})")
+
+    def aplicar_filtro(self, solo_actualizables):
+        alguna_visible = False
+        for fila in self.filas:
+            visible = (not solo_actualizables
+                       or catalogo.actualizable(fila.dato))
+            fila.setVisible(visible)
+            alguna_visible = alguna_visible or visible
+        self._refrescar_cabecera()
+        self.setVisible(alguna_visible)
 
 
 class Ficha(QWidget):
@@ -232,26 +297,40 @@ class PanelDatos(QWidget):
         self.mono, self.sans = mono, sans
         self.carpeta_fn = carpeta_fn       # devuelve la carpeta de salida
         self.filas = {}
+        self.grupos = []
+        self.solo_actualizables = False
 
         raiz = QHBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
         raiz.setSpacing(18)
 
-        # --- izquierda: la lista ---
+        # --- izquierda: filtro + lista agrupada por tema ---
         izq = QVBoxLayout()
         izq.setSpacing(2)
         izq.addWidget(self._rotulo("Fuentes"))
         izq.addSpacing(4)
+        izq.addLayout(self._filtro())
+        izq.addSpacing(6)
         lista = QWidget()
         lista.setFixedWidth(300)
         cl = QVBoxLayout(lista)
         cl.setContentsMargins(0, 0, 0, 0)
-        cl.setSpacing(2)
-        for d in catalogo.TODOS:
-            b = FilaFuente(d, mono, sans)
-            b.clicked.connect(lambda _=False, k=d.clave: self.elegir(k))
-            self.filas[d.clave] = b
-            cl.addWidget(b)
+        cl.setSpacing(10)
+        agrupado = catalogo.agrupado_por_tema()
+        for clave_tema in catalogo.ORDEN_TEMAS:
+            datos_tema = agrupado[clave_tema]
+            if not datos_tema:
+                continue
+            filas_tema = []
+            for d in datos_tema:
+                b = FilaFuente(d, mono, sans)
+                b.clicked.connect(lambda _=False, k=d.clave: self.elegir(k))
+                self.filas[d.clave] = b
+                filas_tema.append(b)
+            grupo = GrupoTema(catalogo.TEMAS[clave_tema], filas_tema,
+                              mono, sans)
+            self.grupos.append(grupo)
+            cl.addWidget(grupo)
         cl.addStretch(1)
         desp_izq = QScrollArea()
         desp_izq.setWidget(lista)
@@ -292,6 +371,46 @@ class PanelDatos(QWidget):
         e.setStyleSheet(f"color:{tema.TINTA_TENUE};")
         return e
 
+    def _filtro(self):
+        h = QHBoxLayout()
+        h.setSpacing(6)
+        self.btn_todas = QPushButton("TODAS")
+        self.btn_solo_act = QPushButton("SOLO LAS QUE SE ACTUALIZAN")
+        for b in (self.btn_todas, self.btn_solo_act):
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            f = QFont(self.mono, 7)
+            f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.6)
+            b.setFont(f)
+            h.addWidget(b)
+        self.btn_todas.setChecked(True)
+        self.btn_todas.clicked.connect(lambda: self._elegir_filtro(False))
+        self.btn_solo_act.clicked.connect(lambda: self._elegir_filtro(True))
+        self._pintar_filtro()
+        h.addStretch(1)
+        return h
+
+    def _elegir_filtro(self, solo_actualizables):
+        self.solo_actualizables = solo_actualizables
+        self.btn_todas.setChecked(not solo_actualizables)
+        self.btn_solo_act.setChecked(solo_actualizables)
+        self._pintar_filtro()
+        for grupo in self.grupos:
+            grupo.aplicar_filtro(solo_actualizables)
+
+    def _pintar_filtro(self):
+        for b in (self.btn_todas, self.btn_solo_act):
+            if b.isChecked():
+                b.setStyleSheet(
+                    f"background:{tema.AZUL_SUAVE}; color:{tema.AZUL}; "
+                    f"border:1px solid {tema.AZUL}; border-radius:5px; "
+                    f"padding:5px 10px;")
+            else:
+                b.setStyleSheet(
+                    f"background:transparent; color:{tema.TINTA_SUAVE}; "
+                    f"border:1px solid {tema.LINEA}; border-radius:5px; "
+                    f"padding:5px 10px;")
+
     def _acciones(self):
         h = QHBoxLayout()
         h.setSpacing(8)
@@ -330,6 +449,10 @@ class PanelDatos(QWidget):
             self.btn_act.setEnabled(False)
             self.btn_act.setText("ACTUALIZAR")
             self.lbl_nota.setText("DEJA EL ARCHIVO EN LA CARPETA DE SALIDA")
+        elif d.actualiza == catalogo.FIJA:
+            self.btn_act.setEnabled(False)
+            self.btn_act.setText("FIJA")
+            self.lbl_nota.setText("DATO CERRADO: NO SE VUELVE A ACTUALIZAR")
         else:
             self.btn_act.setEnabled(False)
             self.btn_act.setText("NO CONECTADA")

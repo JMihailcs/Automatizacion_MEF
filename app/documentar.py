@@ -89,13 +89,22 @@ def escribir(carpeta, generadas=None, avisar=print):
         "---",
         "",
     ]
+    L += ["## Estados", "",
+          "Cada ficha dice cuál de estos cuatro es el suyo:", ""]
     for estado in (catalogo.AUTOMATICA, catalogo.ARCHIVO,
-                   catalogo.NO_CONECTADA):
-        datos = catalogo.por_estado(estado)
+                   catalogo.NO_CONECTADA, catalogo.FIJA):
+        etiqueta, explica = catalogo.ESTADOS[estado]
+        L.append(f"- **{etiqueta}.** {explica}")
+    L.append("")
+    L.append("---")
+    L.append("")
+
+    grupos = catalogo.agrupado_por_tema()
+    for tema in catalogo.ORDEN_TEMAS:
+        datos = grupos[tema]
         if not datos:
             continue
-        etiqueta, explica = catalogo.ESTADOS[estado]
-        L += [f"# {etiqueta}", "", explica, ""]
+        L += [f"# {catalogo.TEMAS[tema]}", ""]
         for d in datos:
             L += _ficha(d, generadas.get(d.archivo) or generadas.get(d.clave))
         L.append("---")
