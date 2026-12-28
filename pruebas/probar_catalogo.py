@@ -27,14 +27,15 @@ def main():
            f"{d.clave}: tiene que_es, unidad, periodo y campos")
     ok(all(d.actualiza in catalogo.ESTADOS for d in catalogo.TODOS),
        "todos los estados son conocidos")
+    ok(all(d.tema in catalogo.TEMAS for d in catalogo.TODOS),
+       "todas las fichas tienen un tema conocido")
     ok(len({d.clave for d in catalogo.TODOS}) == len(catalogo.TODOS),
        "no hay claves repetidas")
 
     # --- lo que la app GENERA tiene que estar en el catalogo --------------
     genera = {n for n, _, _ in derivadas.TABLAS}
     catalogadas = {d.clave for d in catalogo.TODOS}
-    faltan = genera - catalogadas - {"Dim_anio", "Dim_provincia",
-                                     "Dim_distrito", "CUI_Coincidentes"}
+    faltan = genera - catalogadas
     ok(not faltan, f"toda tabla generada esta catalogada (faltan: {faltan})")
 
     # --- la metodologia cubre las automatizaciones ------------------------

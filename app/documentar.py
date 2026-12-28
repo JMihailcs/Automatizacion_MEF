@@ -77,10 +77,17 @@ def escribir(carpeta, generadas=None, avisar=print):
         "",
         "## Cómo citar",
         "",
-        "> Fuentes públicas del Estado peruano (MEF, INEI, MTPE). Procesado "
+        "Las tablas en estado **Automatizada** o **Llega como archivo**, que "
+        "son las que procesa CEE Datos:",
+        "",
+        "> Fuentes públicas del Estado peruano (MEF, INEI). Procesado "
         f"por el Centro de Estudios Empresariales de la Cámara de Comercio "
         f"del Cusco con {version.NOMBRE} {version.VERSION}. Fecha de corte: "
-        "ver `FECHA_CORTE` en cada tabla.",
+        "la de `FECHA_CORTE`, en las tablas que la traen.",
+        "",
+        "Las tablas en estado **Fija** o **No conectada** son copias que CEE "
+        "Datos no procesó: **esta cita no vale para ellas**. Se citan con la "
+        "Fuente de su propia ficha y con lo que dice «Antes de usarlo».",
         "",
         "La fecha de corte importa: el MEF corrige meses ya cerrados, así que "
         "**dos descargas en fechas distintas no dan exactamente lo mismo**. "
@@ -89,13 +96,22 @@ def escribir(carpeta, generadas=None, avisar=print):
         "---",
         "",
     ]
+    L += ["## Estados", "",
+          "Cada ficha dice cuál de estos cuatro es el suyo:", ""]
     for estado in (catalogo.AUTOMATICA, catalogo.ARCHIVO,
-                   catalogo.NO_CONECTADA):
-        datos = catalogo.por_estado(estado)
+                   catalogo.NO_CONECTADA, catalogo.FIJA):
+        etiqueta, explica = catalogo.ESTADOS[estado]
+        L.append(f"- **{etiqueta}.** {explica}")
+    L.append("")
+    L.append("---")
+    L.append("")
+
+    grupos = catalogo.agrupado_por_tema()
+    for tema in catalogo.ORDEN_TEMAS:
+        datos = grupos[tema]
         if not datos:
             continue
-        etiqueta, explica = catalogo.ESTADOS[estado]
-        L += [f"# {etiqueta}", "", explica, ""]
+        L += [f"# {catalogo.TEMAS[tema]}", ""]
         for d in datos:
             L += _ficha(d, generadas.get(d.archivo) or generadas.get(d.clave))
         L.append("---")

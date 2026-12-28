@@ -66,6 +66,7 @@ jobs:
           python pruebas/probar_derivadas.py
           python pruebas/probar_config.py
           python pruebas/probar_catalogo.py
+          python pruebas/probar_panel_datos.py
           python pruebas/probar_censo.py
           python pruebas/probar_banco.py
 
