@@ -143,6 +143,15 @@ CANON_CEROS_FALSOS = (
     "Tampoco los de 2007 y 2008 sin confirmarlos: en 2007 hay 58 distritos "
     "ya creados con canon 0.")
 
+CANON_OTRAS_ENTIDADES = (
+    "En Wanchaq, Cusco y Santa Ana el monto NO es solo de la municipalidad: "
+    "supera por mucho lo que el MEF registra para los gobiernos locales de "
+    "ahí. En Wanchaq, 2012, son S/ 415,8 millones contra S/ 11,1 millones. "
+    "El exceso coincide con otras entidades registradas en esos distritos: "
+    "el Gobierno Regional en Wanchaq, Plan COPESCO y universidades en Cusco, "
+    "y la Universidad Intercultural de Quillabamba en Santa Ana desde 2014. "
+    "Quita los tres de rankings, promedios y medidas de concentración.")
+
 
 TODOS = [
     Dato("ingreso", "MEF · Ingresos de Cusco",
@@ -629,7 +638,7 @@ TODOS = [
          archivo="canon percapita ultimo.parquet",
          sirve_para=[
              "Base para calcular canon per cápita por distrito, salvo en "
-             "2016."],
+             "2016 y sin Wanchaq, Cusco ni Santa Ana (ver cuidado)."],
          campos=[
              ("provincia · distrito", "texto", "identificación"),
              ("año", "entero", "2009 a 2026"),
@@ -646,6 +655,7 @@ TODOS = [
              "ningún filtro de rubro o tipo de recurso probado.",
              "La población es la misma que la de «INEI · Población por "
              "distrito» en las celdas comparables, incluido su error de 2016.",
+             CANON_OTRAS_ENTIDADES,
              POBLACION_2016,
              CANON_SIN_POBLACION,
          ]),
@@ -663,7 +673,8 @@ TODOS = [
          archivo="base_unificada_completa PERCAPITA.parquet",
          sirve_para=[
              "¿Cuánto canon por habitante recibió cada distrito, según la "
-             "regla de esta tabla? Salvo en 2016."],
+             "regla de esta tabla? Salvo en 2016 y sin Wanchaq, Cusco ni "
+             "Santa Ana (ver cuidado)."],
          campos=[
              ("provincia · distrito", "texto", "identificación"),
              ("año", "entero", "2009 a 2026"),
@@ -679,6 +690,7 @@ TODOS = [
              COPIA_CERRADA,
              "Depende de «Canon y población por distrito»: mismo pendiente "
              "de fijar la regla de `monto recaudado`.",
+             CANON_OTRAS_ENTIDADES,
              "`ingresopercapita` engaña por el nombre: en las 2 088 filas es "
              "`ingreso monto CANON-percapita` redondeado. Comparar una "
              "columna con la otra es comparar el canon consigo mismo.",
@@ -717,6 +729,10 @@ TODOS = [
              "provincia y el cálculo los dividió entre la población de toda "
              "la provincia. Su canon per cápita sale entre 1,5 y 9 veces más "
              "bajo de lo que corresponde (revisado en 2010, 2020 y 2025).",
+             CANON_OTRAS_ENTIDADES,
+             "Acá ese exceso aparece desde 2012 en Wanchaq y Cusco, y desde "
+             "2014 en Santa Ana: el salto de esos años no es un aumento real "
+             "del canon municipal.",
              CANON_CEROS_FALSOS,
              CANON_SIN_POBLACION,
              "`AÑO` es texto: conviértelo a número antes de cruzar con una "
@@ -741,9 +757,10 @@ TODOS = [
          archivo="SOLO PORCENTAJES PARA GRAFICO GINI.parquet",
          sirve_para=[
              "¿Se concentra el canon gasífero en pocos distritos o se "
-             "reparte parejo? De 2012 en adelante (ver cuidado).",
+             "reparte parejo? Solo de 2012 en adelante, y después de quitar "
+             "Wanchaq, Cusco y Santa Ana y recalcular los porcentajes.",
              "Dibujar la curva de Lorenz y leer qué tan lejos está de la "
-             "diagonal de reparto igualitario."],
+             "diagonal de reparto igualitario, con esa misma corrección."],
          campos=[
              ("DISTRITO · PROVINCIA", "texto", "identificación"),
              ("año", "entero", "2007 a 2026"),
@@ -762,6 +779,11 @@ TODOS = [
              "la suma de `porcentaje de canon`. Para esos dos años hay que "
              "volver a acumularlo. De 2009 en adelante la suma cuadra, pero "
              "eso no prueba que los datos de entrada estén bien.",
+             CANON_OTRAS_ENTIDADES,
+             "Acá ese exceso aparece desde 2012 en Wanchaq y Cusco, y desde "
+             "2014 en Santa Ana. En 2025 los tres suman el 48 % del canon de "
+             "la tabla: tal como está, la curva no mide la concentración "
+             "entre municipalidades, y 2011 no es comparable con 2012.",
              CANON_CEROS_FALSOS,
              "Por esos ceros la curva exagera la concentración entre 2009 y "
              "2011.",
