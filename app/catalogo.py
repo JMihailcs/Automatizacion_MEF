@@ -123,6 +123,12 @@ TRAMPA_UBIGEO = (
     "80101, no `'080101'`. Antes de cruzar con una tabla que lo tenga como "
     "texto, conviértelo y complétalo a 6 dígitos.")
 
+CANON_SIN_POBLACION = (
+    "Inkawasi y Villa Virgen (La Convención) figuran con canon per cápita 0 "
+    "en 2015, pero ese año sí recibieron canon: S/ 13 903 516 y "
+    "S/ 4 738 403. El cero sale de que su población está en 0. Exclúyelos de "
+    "rankings y promedios de 2015.")
+
 
 TODOS = [
     Dato("ingreso", "MEF · Ingresos de Cusco",
@@ -624,6 +630,7 @@ TODOS = [
              "ningún filtro de rubro o tipo de recurso probado.",
              "La población sí coincide con «INEI · Población por distrito» "
              "en las celdas comparables.",
+             CANON_SIN_POBLACION,
          ]),
 
     Dato("canon_ingreso_percapita", "Canon per cápita por distrito (base unificada)",
@@ -660,6 +667,7 @@ TODOS = [
              "columna con la otra es comparar el canon consigo mismo.",
              "76 filas tienen población cero; ahí el canon per cápita no "
              "significa nada.",
+             CANON_SIN_POBLACION,
          ],
          no_responde=[
              "Cuánto ganan los hogares de un distrito.",
@@ -691,6 +699,7 @@ TODOS = [
              "provincia y el cálculo los dividió entre la población de toda "
              "la provincia. Su canon per cápita sale entre 1,5 y 9 veces más "
              "bajo de lo que corresponde (revisado en 2010, 2020 y 2025).",
+             CANON_SIN_POBLACION,
              "`AÑO` es texto: conviértelo a número antes de cruzar con una "
              "tabla que lo tenga como entero.",
              "Empieza en 2007, antes que «MEF · Ingresos de Cusco» (2009): "

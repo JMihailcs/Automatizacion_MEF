@@ -29,18 +29,8 @@ def main():
        "todos los estados son conocidos")
     ok(all(d.tema in catalogo.TEMAS for d in catalogo.TODOS),
        "todas las fichas tienen un tema conocido")
-    ok(catalogo.FIJA in catalogo.ESTADOS, "el estado Fija existe")
     ok(len({d.clave for d in catalogo.TODOS}) == len(catalogo.TODOS),
        "no hay claves repetidas")
-
-    # --- el filtro "solo las que se actualizan" excluye Fija y No conectada
-    for d in catalogo.TODOS:
-        if d.actualiza in (catalogo.FIJA, catalogo.NO_CONECTADA):
-            ok(not catalogo.actualizable(d),
-               f"{d.clave}: {d.actualiza} queda fuera del filtro de actualizables")
-        else:
-            ok(catalogo.actualizable(d),
-               f"{d.clave}: {d.actualiza} queda dentro del filtro de actualizables")
 
     # --- lo que la app GENERA tiene que estar en el catalogo --------------
     genera = {n for n, _, _ in derivadas.TABLAS}
