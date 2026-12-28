@@ -118,6 +118,11 @@ COPIA_CERRADA = (
     "Datos no lo produce ni lo actualiza. Si no está en tu carpeta, esa PC "
     "no tiene la copia.")
 
+TRAMPA_UBIGEO = (
+    "El ubigeo está guardado como NÚMERO y perdió el cero inicial: Cusco es "
+    "80101, no `'080101'`. Antes de cruzar con una tabla que lo tenga como "
+    "texto, conviértelo y complétalo a 6 dígitos.")
+
 
 TODOS = [
     Dato("ingreso", "MEF · Ingresos de Cusco",
@@ -396,7 +401,7 @@ TODOS = [
          "sexo, edad, régimen, ocupación y remuneración.",
          fuente="MTPE · planilla electrónica",
          unidad="un trabajador, en un mes",
-         periodo="2020 – 2025 (en el archivo disponible)",
+         periodo="enero de 2020 – febrero de 2025 (en el archivo disponible)",
          actualiza=NO_CONECTADA, tema=EMPLEO,
          archivo="ultimo empleo formal.parquet",
          sirve_para=[
@@ -409,13 +414,17 @@ TODOS = [
              ("SEXO · RANGO_EDAD · NIVEL_EDUCATIVO", "texto", "del trabajador"),
              ("TIPO_CONTRATO · REGIMEN_LABORAL", "texto", "la relación"),
              ("SECTOR_ECONOMICO · TAMAÑO_EMPRESA", "texto", "del empleador"),
-             ("REMUNERACION", "soles", "del mes"),
+             ("REMUNERACION", "texto", "soles del mes, guardados como texto"),
          ],
          cuidado=[
              COPIA_CERRADA,
              "Para contar empleos hay que usar trabajadores DISTINTOS "
              "(`UUID_TRABAJADOR`), no filas: hay gente con dos empleadores el "
              "mismo mes. Contar filas infla el empleo un 0,6 %.",
+             "`REMUNERACION` es texto: hay que convertirla a número antes de "
+             "sumar, promediar u ordenar.",
+             "2025 trae solo enero y febrero: no lo compares como año "
+             "completo.",
              "Solo llega hasta DEPARTAMENTO. No sirve para mapas por distrito.",
          ]),
 
@@ -429,17 +438,18 @@ TODOS = [
 
     Dato("CUI_Coincidentes", "CUI coincidentes (gasto × Banco de Inversiones)",
          "Los códigos únicos de inversión (CUI) que aparecen a la vez en el "
-         "gasto del MEF y en el Banco de Inversiones.",
+         "gasto del MEF y en la tabla del Banco de Inversiones, incluidos "
+         "los que el Banco no tiene registrados.",
          fuente="Calculado a partir del gasto del MEF y el Banco de Inversiones",
          unidad="un CUI",
          periodo="todos los proyectos con gasto en Cusco",
          actualiza=AUTOMATICA, tema=PROYECTOS_INVERSION,
          archivo="CUI_Coincidentes.parquet",
          sirve_para=[
-             "¿Qué proyectos del gasto tienen también ficha registral en el "
-             "Banco de Inversiones?",
-             "Filtrar «Proyectos de canon gasífero» o «Banco de Inversiones» "
-             "a los CUI que de verdad cruzan entre las dos fuentes."],
+             "Relacionar el gasto del MEF con la tabla del Banco de "
+             "Inversiones por CUI.",
+             "¿Qué proyectos del gasto tienen ficha registral? Solo después "
+             "de excluir los `NO REGISTRADO` (ver cuidado)."],
          campos=[
              ("PRODUCTO_PROYECTO", "texto",
               "el CUI; mismo nombre de columna que en el gasto del MEF"),
@@ -448,7 +458,12 @@ TODOS = [
              "Es solo la lista de CUI que cruzan, sin montos ni estado: para "
              "esos datos hay que volver al gasto o al Banco de Inversiones y "
              "filtrar por este CUI.",
-             "En la corrida de referencia son 17 895 de 25 963 CUI del gasto.",
+             "Estar en esta lista NO prueba que el proyecto tenga ficha en "
+             "el Banco: también entran los CUI consultados que el Banco no "
+             "tiene. Para quedarte con los registrados, cruza con «Banco de "
+             "Inversiones» y excluye `ESTADO` = `NO REGISTRADO`.",
+             "En la copia revisada en diciembre de 2026 eran 25 389 CUI, y "
+             "3 215 de ellos figuraban como `NO REGISTRADO`.",
          ]),
 
     Dato("Dim_anio", "Dimensión Año",
@@ -487,9 +502,10 @@ TODOS = [
              ("PROVINCIA", "texto", "nombre tal como lo registra el MEF"),
          ],
          cuidado=[
-             "Son las 13 provincias de Cusco. Si otra tabla trae el nombre "
-             "distinto (con o sin tilde, «CUZCO»), no va a cruzar con esta "
-             "dimensión sin normalizar antes.",
+             "Son las 13 provincias de Cusco, con el nombre que usa el MEF. "
+             "«INEI · Población por distrito» escribe distinto dos: "
+             "«QUISPICANCHI» (acá QUISPICANCHIS) y «LA CONVENCIÓN» (acá sin "
+             "tilde). No cruzan sin normalizar antes.",
          ]),
 
     Dato("Dim_distrito", "Dimensión Distrito",
@@ -508,16 +524,17 @@ TODOS = [
          ],
          cuidado=[
              "Son los 116 distritos que cruzan con «Canon por distrito». "
-             "«INEI · Población por distrito» escribe algunos nombres "
-             "distinto («QUISPICANCHI», «ASHÁNINKA») y no cruza directo con "
-             "esta dimensión.",
+             "«INEI · Población por distrito» escribe distinto cuatro: "
+             "«QUIÑOTA» (acá QUINOTA), «KOSÑIPATA» (acá KOSNIPATA), "
+             "«KIMBIRI» (acá QUIMBIRI) y «ASHÁNINKA» (acá UNION ASHANINKA). "
+             "No cruzan sin normalizar antes.",
          ]),
 
     Dato("ficha_tecnica_indicadores", "Ficha técnica de indicadores",
-         "El glosario de los indicadores del informe del Observatorio: a "
+         "La lista de los 14 indicadores del informe del Observatorio: a "
          "qué tipo pertenece cada uno y su código.",
          fuente="Observatorio CEE · informe de Power BI (texto fijo; no se "
-                "documenta quién redactó cada definición)",
+                "documenta quién la redactó)",
          unidad="un indicador",
          periodo="fijo, sin fecha",
          actualiza=FIJA, tema=REFERENCIA,
@@ -532,9 +549,10 @@ TODOS = [
          ],
          cuidado=[
              COPIA_CERRADA,
-             "No se documenta de dónde salió la definición de cada "
-             "indicador ni quién la escribió; solo se sabe cómo llega al "
-             "tablero.",
+             "Solo trae nombres: no explica cómo se define ni cómo se "
+             "calcula cada indicador.",
+             "`CODIGO` no identifica a un indicador: F2 aparece dos veces, "
+             "con dos indicadores distintos.",
          ]),
 
     Dato("canon_gasifero_distrito",
@@ -581,7 +599,8 @@ TODOS = [
     Dato("canon_poblacion", "Canon y población por distrito",
          "Canon recibido y población de cada distrito, lado a lado, por "
          "año.",
-         fuente="MEF + INEI, calculado para el Observatorio (copia "
+         fuente="Población: INEI. Canon: atribuido al MEF, con una regla de "
+                "cálculo no documentada. Armado para el Observatorio (copia "
                 "histórica, no reproducida por CEE Datos)",
          unidad="un distrito y un año",
          periodo="2009 – 2026 (en la copia disponible)",
@@ -590,7 +609,8 @@ TODOS = [
          sirve_para=[
              "Base para cualquier cálculo de canon per cápita por distrito."],
          campos=[
-             ("provincia · distrito · año", "texto", "identificación"),
+             ("provincia · distrito", "texto", "identificación"),
+             ("año", "entero", "2009 a 2026"),
              ("monto recaudado", "soles",
               "canon recibido, según la regla de esta tabla"),
              ("poblacion", "personas", "población del distrito ese año"),
@@ -606,56 +626,73 @@ TODOS = [
              "en las celdas comparables.",
          ]),
 
-    Dato("canon_ingreso_percapita", "Canon e ingreso per cápita por distrito",
-         "Lo mismo que «Canon y población por distrito», más el ingreso per "
-         "cápita del hogar de cada distrito.",
-         fuente="MEF + INEI/PNUD, calculado para el Observatorio (copia "
+    Dato("canon_ingreso_percapita", "Canon per cápita por distrito (base unificada)",
+         "Los mismos montos y población que «Canon y población por "
+         "distrito», con 88 filas más y el canon per cápita repetido en dos "
+         "columnas. No trae ingreso de los hogares.",
+         fuente="Población: INEI. Canon: atribuido al MEF, con una regla de "
+                "cálculo no documentada. Armado para el Observatorio (copia "
                 "histórica, no reproducida por CEE Datos)",
          unidad="un distrito y un año",
          periodo="2009 – 2026 (en la copia disponible)",
          actualiza=NO_CONECTADA, tema=PRESUPUESTO_CANON,
          archivo="base_unificada_completa PERCAPITA.parquet",
          sirve_para=[
-             "Comparar cuánto canon per cápita recibe un distrito contra el "
-             "ingreso per cápita de sus hogares."],
+             "¿Cuánto canon por habitante recibió cada distrito, según la "
+             "regla de esta tabla?"],
          campos=[
-             ("provincia · distrito · año", "texto", "identificación"),
+             ("provincia · distrito", "texto", "identificación"),
+             ("año", "entero", "2009 a 2026"),
              ("monto recaudado", "soles",
               "canon recibido, misma regla que «Canon y población»"),
              ("poblacion", "personas", "población del distrito ese año"),
              ("ingresopercapita", "soles",
-              "ingreso per cápita del hogar, del INEI o PNUD"),
+              "el canon per cápita redondeado a soles enteros; NO es "
+              "ingreso de los hogares"),
              ("ingreso monto CANON-percapita", "soles", "canon entre población"),
          ],
          cuidado=[
              COPIA_CERRADA,
              "Depende de «Canon y población por distrito»: mismo pendiente "
              "de fijar la regla de `monto recaudado`.",
-             "El ingreso per cápita del hogar no sale de ninguna fuente que "
-             "CEE Datos traiga hoy; haría falta importarlo una vez, de un "
-             "mapa de ingresos del INEI o el PNUD. No se documenta cuál se "
-             "usó para la copia disponible.",
+             "`ingresopercapita` engaña por el nombre: en las 2 088 filas es "
+             "`ingreso monto CANON-percapita` redondeado. Comparar una "
+             "columna con la otra es comparar el canon consigo mismo.",
+             "76 filas tienen población cero; ahí el canon per cápita no "
+             "significa nada.",
+         ],
+         no_responde=[
+             "Cuánto ganan los hogares de un distrito.",
          ]),
 
     Dato("canon_percapita", "Canon per cápita por distrito",
          "El canon gasífero transferido a cada distrito, dividido entre su "
          "población, para toda la serie 2007–2026.",
-         fuente="MEF (transferencias por municipalidad) + INEI, calculado "
-                "para el Observatorio (copia histórica, no reproducida por "
-                "CEE Datos)",
+         fuente="Calculado para el Observatorio; el origen del canon y de la "
+                "población no está documentado (copia histórica, no "
+                "reproducida por CEE Datos)",
          unidad="un distrito y un año",
          periodo="2007 – 2026 (en la copia disponible)",
          actualiza=NO_CONECTADA, tema=PRESUPUESTO_CANON,
          archivo="canon per capita tabla.parquet",
          sirve_para=[
              "¿Qué distrito recibe más canon gasífero por habitante, no "
-             "solo en total?"],
+             "solo en total? No vale para los 8 distritos que se nombran en "
+             "cuidado."],
          campos=[
-             ("PROVINCIA · DISTRITO · AÑO", "texto", "identificación"),
+             ("PROVINCIA · DISTRITO", "texto", "identificación"),
+             ("AÑO", "texto", "2007 a 2026, guardado como texto"),
              ("canon per capita", "soles", "canon transferido entre población"),
          ],
          cuidado=[
              COPIA_CERRADA,
+             "Está MAL en 8 distritos: Acomayo, Anta, Calca, Cusco, Espinar, "
+             "Paruro, Paucartambo y Urubamba. Se llaman igual que su "
+             "provincia y el cálculo los dividió entre la población de toda "
+             "la provincia. Su canon per cápita sale entre 1,5 y 9 veces más "
+             "bajo de lo que corresponde (revisado en 2010, 2020 y 2025).",
+             "`AÑO` es texto: conviértelo a número antes de cruzar con una "
+             "tabla que lo tenga como entero.",
              "Empieza en 2007, antes que «MEF · Ingresos de Cusco» (2009): "
              "para esos dos años hace falta descargar aparte las "
              "transferencias de canon gasífero por municipalidad, que el "
@@ -668,8 +705,8 @@ TODOS = [
          "Qué tan concentrado está el canon gasífero entre los distritos: "
          "porcentaje acumulado de distritos contra porcentaje acumulado de "
          "canon.",
-         fuente="Calculado para el Observatorio a partir del canon por "
-                "distrito (copia histórica, no reproducida por CEE Datos)",
+         fuente="Calculado para el Observatorio a partir de un canon por "
+                "distrito de origen no documentado (copia histórica, no reproducida por CEE Datos)",
          unidad="un distrito y un año, ordenados de menor a mayor canon",
          periodo="2007 – 2026 (en la copia disponible)",
          actualiza=NO_CONECTADA, tema=PRESUPUESTO_CANON,
@@ -680,7 +717,8 @@ TODOS = [
              "Dibujar la curva de Lorenz y leer qué tan lejos está de la "
              "diagonal de reparto igualitario."],
          campos=[
-             ("DISTRITO · PROVINCIA · año", "texto", "identificación"),
+             ("DISTRITO · PROVINCIA", "texto", "identificación"),
+             ("año", "entero", "2007 a 2026"),
              ("ACUMULADO POR DISTRITO", "0 a 1",
               "porcentaje acumulado de distritos, de menor a mayor canon"),
              ("PORCENTAJE POR DISTRITOS", "0 a 1",
@@ -692,6 +730,9 @@ TODOS = [
          ],
          cuidado=[
              COPIA_CERRADA,
+             "En 2007 y 2008 `PORCENTAJE DE CANON ACUMULADO` no coincide con "
+             "la suma de `porcentaje de canon`. Para esos dos años hay que "
+             "volver a acumularlo. De 2009 en adelante sí cuadra.",
              "Depende de tener primero una cifra de canon por distrito y "
              "año ya resuelta (como «Canon y población por distrito»); a "
              "partir de ahí el cálculo es solo ordenar y acumular "
@@ -705,8 +746,8 @@ TODOS = [
          "Porcentaje de hogares con necesidades básicas insatisfechas "
          "(NBI), por distrito y por cada uno de los 5 componentes del "
          "indicador.",
-         fuente="INEI (vía Observatorio; no se documenta el informe exacto "
-                "del que salió la copia)",
+         fuente="Origen no documentado. La cobertura en Cusco apunta a la "
+                "ENAHO, no a un censo (ver cuidado)",
          unidad="un distrito y un año",
          periodo="2007 – 2025 (en la copia disponible; ver cuidado)",
          actualiza=FIJA, tema=POBLACION_BIENESTAR,
@@ -717,7 +758,7 @@ TODOS = [
              "Cruzar pobreza estructural (NBI) contra el canon o el gasto "
              "que recibe cada distrito."],
          campos=[
-             ("ubigeo", "texto", "código de distrito"),
+             ("ubigeo", "entero", "código de distrito, sin el cero inicial"),
              ("departamento · provincia · distrito", "texto",
               "identificación"),
              ("año", "entero", "2007 a 2025 en la copia disponible"),
@@ -725,34 +766,43 @@ TODOS = [
               "porcentaje de hogares con cada una de las 5 carencias"),
              ("nbi_total", "%",
               "porcentaje de hogares con al menos una de las 5 carencias"),
+             ("nbi1 porcentaje … nbi_total porcentaje", "0 a 1",
+              "los mismos valores, divididos entre 100"),
          ],
          cuidado=[
              COPIA_CERRADA,
-             "La copia disponible es NACIONAL (26 departamentos), no solo "
-             "Cusco; hay que filtrar por departamento antes de usarla.",
-             "El NBI del censo solo se mide en años censales (2007, 2017); "
-             "esta copia trae un valor para cada año entre 2007 y 2025, y "
-             "el valor de un mismo distrito sube y baja de un año a otro "
-             "más de lo que un indicador estructural debería. No se "
-             "documenta qué método produjo los años que no son censales, "
-             "así que conviene no usarlos sin confirmar esa fuente.",
+             TRAMPA_UBIGEO,
+             "La copia disponible es NACIONAL (25 departamentos, con Huánuco "
+             "escrito con tilde y sin ella), no solo Cusco; hay que filtrar por "
+             "departamento antes de usarla.",
+             "En Cusco trae 97 distritos, y entre 59 y 77 según el año. "
+             "Salvo 2016, que solo está acá, son exactamente los mismos "
+             "distritos y años que «Empleo formal e informal por distrito», "
+             "que sale de expandir la ENAHO. Todo indica que es la misma "
+             "muestra, y la ENAHO no es representativa por distrito.",
+             "El valor de un mismo distrito sube y baja de un año a otro más "
+             "de lo que un indicador estructural debería: en el distrito de "
+             "Cusco va de 2,4 en 2020 a 15,6 en 2021 y 3,8 en 2022. Conviene "
+             "no usarla para comparar distritos ni años sin confirmar la "
+             "fuente, tampoco 2007 y 2017.",
          ]),
 
     Dato("pobreza_monetaria", "Pobreza monetaria por distrito",
          "Porcentaje de población en situación de pobreza monetaria, por "
-         "distrito, en los tres años del mapa de pobreza del INEI.",
-         fuente="INEI · mapas de pobreza distrital",
+         "distrito de Cusco, en tres años.",
+         fuente="Origen no documentado en la copia; los tres años coinciden "
+                "con los mapas de pobreza distrital del INEI",
          unidad="un distrito y un año",
          periodo="2009, 2013 y 2018",
          actualiza=FIJA, tema=POBLACION_BIENESTAR,
          archivo="pobreza monetaria 3 años.parquet",
          sirve_para=[
-             "¿Cómo cambió la pobreza monetaria de un distrito entre los "
-             "mapas de pobreza del INEI?",
+             "¿Cómo cambió la pobreza monetaria de un distrito entre 2009, "
+             "2013 y 2018?",
              "Cruzar pobreza monetaria contra el canon o el gasto que "
              "recibe cada distrito."],
          campos=[
-             ("UBIGEO", "texto", "código de distrito"),
+             ("UBIGEO", "entero", "código de distrito, sin el cero inicial"),
              ("DEPARTAMENTO · PROVINCIA · DISTRITO", "texto",
               "identificación"),
              ("ANIO", "entero", "2009, 2013 o 2018"),
@@ -761,42 +811,52 @@ TODOS = [
          ],
          cuidado=[
              COPIA_CERRADA,
+             TRAMPA_UBIGEO,
+             "Trae 108 distritos en 2009, 110 en 2013 y 112 en 2018: no es "
+             "el mismo grupo en los tres años.",
              "Son SOLO esos tres años: el INEI publica el mapa de pobreza "
              "distrital cada varios años, no anualmente, así que no hay un "
              "2026 que traer todavía.",
          ]),
 
     Dato("luminosidad_nocturna", "Luminosidad nocturna por distrito",
-         "Una foto satelital nocturna resumida por distrito: cuántos "
-         "píxeles de luz tiene y cuánta luz suman, como aproximación "
-         "indirecta de actividad económica.",
-         fuente="Imágenes satelitales VIIRS, resumidas para el Observatorio "
-                "(importación única, no reproducida por CEE Datos)",
+         "Valores de luz nocturna por distrito: un conteo, una suma y un "
+         "promedio. No está documentado de dónde salieron ni de qué fecha "
+         "son.",
+         fuente="Origen de los valores de luz no documentado (copia "
+                "histórica, no reproducida por CEE Datos)",
          unidad="un distrito",
-         periodo="un solo corte (no trae año)",
+         periodo="no documentado (un solo corte, sin columna de año)",
          actualiza=FIJA, tema=POBLACION_BIENESTAR,
          archivo="LEON CON LUCES XDDD.parquet",
          sirve_para=[
-             "Comparar actividad económica nocturna entre distritos cuando "
-             "no hay otro dato más directo."],
+             "Solo para saber qué contiene la tabla del informe. Ver cuidado "
+             "antes de usarla."],
          campos=[
-             ("ubigeo · nombdist · nombprov", "texto", "identificación"),
-             ("luz_count", "entero", "píxeles de luz detectados en el "
-                                     "distrito"),
-             ("luz_sum", "número", "suma de intensidad de luz del distrito"),
-             ("luz_mean", "número", "promedio de intensidad de luz por "
-                                    "píxel"),
+             ("ubigeo", "entero", "código de distrito, sin el cero inicial"),
+             ("nombdist · nombprov", "texto", "identificación"),
+             ("fuente", "texto",
+              "dice «INEI - CPV2017 RESULTADOS» en todas las filas"),
+             ("luz_count", "entero", "conteo; no se documenta de qué"),
+             ("luz_sum", "número", "suma de luz; unidad no documentada"),
+             ("luz_mean", "número", "`luz_sum` entre `luz_count`"),
+             ("zcxbzcxbxzcbz", "número",
+              "sin significado conocido; casi el mismo número en todas"),
          ],
          cuidado=[
              COPIA_CERRADA,
+             TRAMPA_UBIGEO,
+             "El origen de los valores de luz NO está documentado. La columna "
+             "`fuente` nombra al censo 2017 del INEI, pero puede referirse "
+             "solo a los límites de los distritos.",
+             "Puede tener datos de prueba mezclados con reales: la columna "
+             "`zcxbzcxbxzcbz` es una de las señales que llevaron a "
+             "sospecharlo. No usar en una investigación sin confirmar antes "
+             "el origen.",
              "Es UN solo corte en el tiempo, sin columna de año: no sirve "
-             "para ver evolución, solo para comparar distritos entre sí en "
-             "ese momento.",
+             "para ver evolución.",
              "Trae 112 distritos, no los 116 de «Canon por distrito»; "
-             "faltan 4 sin que se documente cuáles ni por qué.",
-             "Se podría convertir en una fuente que SÍ se actualiza "
-             "descargando las imágenes VIIRS y sumando por distrito, pero "
-             "eso es una automatización nueva, no está hecha.",
+             "faltan Cielo Punco, Kumpirushiato, Manitea y Unión Asháninka.",
          ]),
 
     Dato("empleo_formal_informal", "Empleo formal e informal por distrito",
@@ -813,8 +873,10 @@ TODOS = [
              "informal de un distrito, año a año? Ver cuidado antes de "
              "usarla."],
          campos=[
-             ("ubigeo · distrito_nombre · provincia_code", "texto",
-              "identificación"),
+             ("ubigeo", "entero", "código de distrito, sin el cero inicial"),
+             ("distrito_nombre · provincia_code", "texto",
+              "identificación; `provincia_code` trae el nombre, no un "
+              "código"),
              ("AÑO", "entero", "2007 a 2025, sin 2016"),
              ("total_ocupados", "personas", "ocupados estimados del "
                                              "distrito ese año"),
@@ -830,6 +892,7 @@ TODOS = [
              "catálogo) muestra que esa vía da conteos que en 2025 superan "
              "a la población en 33 distritos.",
              COPIA_CERRADA,
+             TRAMPA_UBIGEO,
              "Formales más informales no suman los ocupados en 624 de las "
              "1 235 filas. Casi siempre la diferencia es chica.",
              "Falta 2016 entero y solo 35 de los 97 distritos aparecen "
@@ -853,7 +916,8 @@ TODOS = [
              "Solo para saber qué número muestra la página de transparencia "
              "del informe de Power BI. Ver cuidado antes de usarla."],
          campos=[
-             ("AÑO · DEPARTAMENTO · PROVINCIA · DISTRITO", "texto",
+             ("AÑO", "entero", "2009 a 2026"),
+             ("DEPARTAMENTO · PROVINCIA · DISTRITO", "texto",
               "identificación"),
              ("indice de transparencia", "número",
               "índice armado por el equipo, con un cálculo sin documentar"),
@@ -877,29 +941,42 @@ TODOS = [
 
     Dato("renamu_centros_poblados", "RENAMU · Municipalidades de centro "
                                     "poblado",
-         "El directorio y personal de las municipalidades de centro "
-         "poblado del RENAMU: cuántas hay, cuánto personal tienen y cómo "
-         "llegan a la capital distrital.",
+         "Las municipalidades de centro poblado del RENAMU: cuánto "
+         "personal declaran y qué preguntas de la encuesta respondieron.",
          fuente="INEI · RENAMU",
          unidad="una municipalidad de centro poblado y un año",
          periodo="2009 – 2025 (en la copia disponible)",
          actualiza=NO_CONECTADA, tema=GESTION_MUNICIPAL,
          archivo="DATA PERSONAL MUNICIP  - Hoja1.parquet",
          sirve_para=[
-             "¿Cuántas municipalidades de centro poblado hay por distrito, "
-             "y qué tan lejos de la capital distrital quedan?",
-             "¿Cuánto personal tienen y bajo qué modalidad (nombrado, "
-             "contratado, CAS)?"],
+             "¿Qué municipalidades de centro poblado figuran en cada "
+             "distrito y año?",
+             "¿Cuánto personal declaran, y cuántos son nombrados o "
+             "contratados?"],
          campos=[
              ("Departamento · Provincia · Distrito · Centro Poblado", "texto",
               "identificación"),
              ("Año", "entero", "año de la corrida del RENAMU"),
-             ("Personal_Total · Nombrados · Contratados · CAS", "número",
-              "personal de la municipalidad de centro poblado, por "
-              "modalidad"),
+             ("Personal_Total · Nombrados · Contratados", "entero",
+              "personal de la municipalidad de centro poblado; hay filas "
+              "sin dato"),
+             ("Hombres · Mujeres", "texto",
+              "personal por sexo, guardado como texto; vacío en 1 013 filas"),
+             ("CAS", "texto", "vacía en todas las filas"),
+             ("15 columnas de preguntas del RENAMU", "0 o 1",
+              "directorio, ordenanza, basura, rentas, vía de acceso, "
+              "tiempo…: si se respondió la pregunta, no la respuesta"),
+             ("INDICE DE TRANSPARECIA", "0 a 15",
+              "la suma de esas 15 columnas; el nombre está escrito así"),
          ],
          cuidado=[
              COPIA_CERRADA,
+             "`INDICE DE TRANSPARECIA` NO mide transparencia: cuenta cuántas "
+             "de las 15 preguntas respondió la municipalidad.",
+             "Las columnas de vía de acceso, tiempo y transporte solo dicen "
+             "si se respondió: no traen distancias ni minutos.",
+             "`CAS` está vacía en las 2 227 filas: no hay dato de personal "
+             "CAS.",
              "El INEI publica el RENAMU todos los años; CEE Datos no se "
              "conecta todavía a esa descarga.",
              "La copia disponible trae algunas filas con el campo "

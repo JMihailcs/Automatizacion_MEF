@@ -77,10 +77,17 @@ def escribir(carpeta, generadas=None, avisar=print):
         "",
         "## Cómo citar",
         "",
-        "> Fuentes públicas del Estado peruano (MEF, INEI, MTPE). Procesado "
+        "Las tablas en estado **Automatizada** o **Llega como archivo**, que "
+        "son las que procesa CEE Datos:",
+        "",
+        "> Fuentes públicas del Estado peruano (MEF, INEI). Procesado "
         f"por el Centro de Estudios Empresariales de la Cámara de Comercio "
         f"del Cusco con {version.NOMBRE} {version.VERSION}. Fecha de corte: "
-        "ver `FECHA_CORTE` en cada tabla.",
+        "la de `FECHA_CORTE`, en las tablas que la traen.",
+        "",
+        "Las tablas en estado **Fija** o **No conectada** son copias que CEE "
+        "Datos no procesó: **esta cita no vale para ellas**. Se citan con la "
+        "Fuente de su propia ficha y con lo que dice «Antes de usarlo».",
         "",
         "La fecha de corte importa: el MEF corrige meses ya cerrados, así que "
         "**dos descargas en fechas distintas no dan exactamente lo mismo**. "

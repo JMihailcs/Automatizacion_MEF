@@ -64,7 +64,7 @@ def main():
         panel.elegir("nbi_distrital")
         ok(f"{nombre} (no está en la carpeta de salida)" in textos(panel),
            "sin el archivo, la ficha lo dice y no falla")
-        ok(any(t.startswith("INEI (vía Observatorio") for t in textos(panel)),
+        ok(any(t.startswith("Origen no documentado.") for t in textos(panel)),
            "la ficha muestra la fuente completa")
         pq.write_table(pa.table({"a": [1, 2, 3]}), os.path.join(tmp, nombre))
         panel.refrescar()
