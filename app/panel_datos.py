@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """La pantalla DATOS: que hay, y si te sirve.
 
-A la izquierda la lista de fuentes con su estado; a la derecha la ficha de la
-elegida. El orden de la ficha no es decorativo: primero QUE PREGUNTAS PUEDE
-CONTESTAR, despues la unidad de observacion y el periodo, luego las
-advertencias, y al final los campos.
+A la izquierda las fuentes con su estado, agrupadas por tema y con un filtro
+para ver solo las que se actualizan; a la derecha la ficha de la elegida. El
+orden de la ficha no es decorativo: primero QUE PREGUNTAS PUEDE CONTESTAR,
+despues la unidad de observacion y el periodo, luego las advertencias, y al
+final los campos.
 
 Esta al reves de un diccionario tecnico a proposito. Quien se sienta acá es
 un practicante que llega al CEE y quiere saber si estos datos le sirven para

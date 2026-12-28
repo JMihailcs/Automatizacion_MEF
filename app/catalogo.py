@@ -1049,4 +1049,3 @@ def agrupado_por_tema():
     for d in TODOS:
         grupos[d.tema].append(d)
     return grupos
-

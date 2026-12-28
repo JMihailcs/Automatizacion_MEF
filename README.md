@@ -13,7 +13,9 @@ su evidencia, qué produce y qué puede fallar.
 
 **DATOS** — el catálogo. Para quien llega al CEE y necesita saber si estos
 datos le sirven: qué contesta cada fuente, cuál es la unidad de observación,
-qué advertencias tiene y qué significa cada campo.
+qué advertencias tiene y qué significa cada campo. Las fichas van agrupadas por
+tema, con un filtro para ver solo las que se actualizan. También están las que
+la app no actualiza: datos históricos cerrados y fuentes sin conectar.
 
 ## Para quien herede esto
 
