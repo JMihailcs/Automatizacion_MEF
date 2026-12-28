@@ -11,10 +11,11 @@ un practicante que llega al CEE y quiere saber si estos datos le sirven para
 su investigacion; la lista de columnas no le contesta eso, y si la pone
 primero se pierde antes de llegar a lo importante.
 """
+import html
 import os
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QDesktopServices, QFont
+from PySide6.QtGui import QDesktopServices, QFont, QPainter
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
                                QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 from PySide6.QtCore import QUrl
@@ -26,6 +27,26 @@ PUNTO = {catalogo.AUTOMATICA: tema.OK,
          catalogo.ARCHIVO: tema.AVISO,
          catalogo.NO_CONECTADA: tema.TINTA_TENUE,
          catalogo.FIJA: tema.TINTA_SUAVE}
+
+
+class EtiquetaCorta(QLabel):
+    """Una linea que se corta con «…» y muestra el texto entero al pasar."""
+
+    def __init__(self, texto, padre=None):
+        super().__init__(texto, padre)
+        self.setToolTip(f"<qt>{html.escape(texto)}</qt>")
+        self.setSizePolicy(QSizePolicy.Policy.Ignored,
+                           QSizePolicy.Policy.Preferred)
+
+    def paintEvent(self, _evento):
+        p = QPainter(self)
+        p.setPen(self.palette().color(self.foregroundRole()))
+        zona = self.contentsRect()
+        p.drawText(zona, Qt.AlignmentFlag.AlignLeft
+                   | Qt.AlignmentFlag.AlignVCenter,
+                   self.fontMetrics().elidedText(
+                       self.text(), Qt.TextElideMode.ElideRight,
+                       zona.width()))
 
 
 class FilaFuente(QPushButton):
@@ -52,11 +73,11 @@ class FilaFuente(QPushButton):
 
         col = QVBoxLayout()
         col.setSpacing(1)
-        t = QLabel(dato.titulo)
+        t = EtiquetaCorta(dato.titulo)
         t.setFont(QFont(sans, 9, QFont.Weight.DemiBold))
         t.setStyleSheet(f"color:{tema.TINTA};")
         col.addWidget(t)
-        s = QLabel(dato.fuente)
+        s = EtiquetaCorta(dato.fuente)
         f = QFont(mono, 7)
         f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.4)
         s.setFont(f)
@@ -78,6 +99,7 @@ class GrupoTema(QWidget):
         super().__init__(padre)
         self.filas = filas             # [FilaFuente, ...]
         self.abierto = True
+        self.visibles = len(filas)
 
         c = QVBoxLayout(self)
         c.setContentsMargins(0, 0, 0, 0)
@@ -114,19 +136,18 @@ class GrupoTema(QWidget):
 
     def _refrescar_cabecera(self):
         flecha = "▾" if self.abierto else "▸"
-        visibles = sum(1 for f in self.filas if f.isVisible())
         self.cabecera.setText(f"{flecha}  {self._etiqueta.upper()}  "
-                               f"({visibles})")
+                               f"({self.visibles})")
 
     def aplicar_filtro(self, solo_actualizables):
-        alguna_visible = False
+        self.visibles = 0
         for fila in self.filas:
             visible = (not solo_actualizables
                        or catalogo.actualizable(fila.dato))
             fila.setVisible(visible)
-            alguna_visible = alguna_visible or visible
+            self.visibles += visible
         self._refrescar_cabecera()
-        self.setVisible(alguna_visible)
+        self.setVisible(self.visibles > 0)
 
 
 class Ficha(QWidget):
@@ -222,11 +243,15 @@ class Ficha(QWidget):
         # --- la ficha de identidad ---
         datos = [("Unidad de observación", dato.unidad),
                  ("Período", dato.periodo),
+                 ("Fuente", dato.fuente),
                  ("Estado", catalogo.ESTADOS[dato.actualiza][0])]
         if filas is not None:
             datos.insert(2, ("Filas", f"{filas:,}".replace(",", " ")))
         if ruta:
-            datos.append(("Archivo", os.path.basename(ruta)))
+            nombre = os.path.basename(ruta)
+            if not os.path.exists(ruta):
+                nombre += " (no está en la carpeta de salida)"
+            datos.append(("Archivo", nombre))
         rej = QVBoxLayout()
         rej.setSpacing(3)
         for k, v in datos:
