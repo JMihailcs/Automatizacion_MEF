@@ -129,6 +129,20 @@ CANON_SIN_POBLACION = (
     "S/ 4 738 403. El cero sale de que su población está en 0. Exclúyelos de "
     "rankings y promedios de 2015.")
 
+POBLACION_2016 = (
+    "NO USAR la población de 2016 ni nada calculado con ella. En la copia "
+    "revisada en diciembre de 2026, 55 distritos tienen ese año unas 10 "
+    "veces su población real, por un punto decimal perdido: Cusco suma más "
+    "de 5 millones, contra 1,3 millones en 2015 y en 2017. Un canon per "
+    "cápita de 2016 sale unas 10 veces más bajo en esos distritos.")
+CANON_CEROS_FALSOS = (
+    "Santa Ana, Yanaoca, Tinta, Santo Tomás, Ccorca, Paccaritambo, Yaurisque "
+    "y Urcos figuran con canon 0 en 2009, 2010 y 2011, pero «Canon y "
+    "población por distrito» sí les registra canon esos años (Santa Ana, "
+    "S/ 25 543 546 en 2009). No leas esos ceros como que no recibieron nada. "
+    "Tampoco los de 2007 y 2008 sin confirmarlos: en 2007 hay 58 distritos "
+    "ya creados con canon 0.")
+
 
 TODOS = [
     Dato("ingreso", "MEF · Ingresos de Cusco",
@@ -333,8 +347,8 @@ TODOS = [
          actualiza=ARCHIVO, tema=POBLACION_BIENESTAR,
          archivo="poblacion_distrital.parquet",
          sirve_para=[
-             "Cualquier cálculo por habitante: canon per cápita, gasto por "
-             "persona.",
+             "Cualquier cálculo por habitante, salvo en 2016: canon per "
+             "cápita, gasto por persona.",
              "Normalizar comparaciones entre distritos de tamaño muy distinto."],
          campos=[
              ("ANIO · PROVINCIA · DISTRITO", "texto", "identificación"),
@@ -342,6 +356,7 @@ TODOS = [
              ("UBIGEO", "texto", "código, si el origen lo trae"),
          ],
          cuidado=[
+             POBLACION_2016,
              "Son PROYECCIONES, no censo. Para 2007 dan 1 247 503 habitantes "
              "en Cusco y el censo de ese año contó 1 171 403.",
              "Ocho distritos figuran con población CERO antes de su creación "
@@ -613,7 +628,8 @@ TODOS = [
          actualiza=NO_CONECTADA, tema=PRESUPUESTO_CANON,
          archivo="canon percapita ultimo.parquet",
          sirve_para=[
-             "Base para cualquier cálculo de canon per cápita por distrito."],
+             "Base para calcular canon per cápita por distrito, salvo en "
+             "2016."],
          campos=[
              ("provincia · distrito", "texto", "identificación"),
              ("año", "entero", "2009 a 2026"),
@@ -628,8 +644,9 @@ TODOS = [
              "«INEI · Población por distrito», pero antes hay que fijar la "
              "regla exacta de `monto recaudado`: no se pudo reproducir con "
              "ningún filtro de rubro o tipo de recurso probado.",
-             "La población sí coincide con «INEI · Población por distrito» "
-             "en las celdas comparables.",
+             "La población es la misma que la de «INEI · Población por "
+             "distrito» en las celdas comparables, incluido su error de 2016.",
+             POBLACION_2016,
              CANON_SIN_POBLACION,
          ]),
 
@@ -646,7 +663,7 @@ TODOS = [
          archivo="base_unificada_completa PERCAPITA.parquet",
          sirve_para=[
              "¿Cuánto canon por habitante recibió cada distrito, según la "
-             "regla de esta tabla?"],
+             "regla de esta tabla? Salvo en 2016."],
          campos=[
              ("provincia · distrito", "texto", "identificación"),
              ("año", "entero", "2009 a 2026"),
@@ -667,6 +684,7 @@ TODOS = [
              "columna con la otra es comparar el canon consigo mismo.",
              "76 filas tienen población cero; ahí el canon per cápita no "
              "significa nada.",
+             POBLACION_2016,
              CANON_SIN_POBLACION,
          ],
          no_responde=[
@@ -685,8 +703,8 @@ TODOS = [
          archivo="canon per capita tabla.parquet",
          sirve_para=[
              "¿Qué distrito recibe más canon gasífero por habitante, no "
-             "solo en total? No vale para los 8 distritos que se nombran en "
-             "cuidado."],
+             "solo en total? Solo después de descartar los distritos y años "
+             "que se nombran en cuidado."],
          campos=[
              ("PROVINCIA · DISTRITO", "texto", "identificación"),
              ("AÑO", "texto", "2007 a 2026, guardado como texto"),
@@ -699,6 +717,7 @@ TODOS = [
              "provincia y el cálculo los dividió entre la población de toda "
              "la provincia. Su canon per cápita sale entre 1,5 y 9 veces más "
              "bajo de lo que corresponde (revisado en 2010, 2020 y 2025).",
+             CANON_CEROS_FALSOS,
              CANON_SIN_POBLACION,
              "`AÑO` es texto: conviértelo a número antes de cruzar con una "
              "tabla que lo tenga como entero.",
@@ -722,7 +741,7 @@ TODOS = [
          archivo="SOLO PORCENTAJES PARA GRAFICO GINI.parquet",
          sirve_para=[
              "¿Se concentra el canon gasífero en pocos distritos o se "
-             "reparte parejo?",
+             "reparte parejo? De 2012 en adelante (ver cuidado).",
              "Dibujar la curva de Lorenz y leer qué tan lejos está de la "
              "diagonal de reparto igualitario."],
          campos=[
@@ -741,7 +760,11 @@ TODOS = [
              COPIA_CERRADA,
              "En 2007 y 2008 `PORCENTAJE DE CANON ACUMULADO` no coincide con "
              "la suma de `porcentaje de canon`. Para esos dos años hay que "
-             "volver a acumularlo. De 2009 en adelante sí cuadra.",
+             "volver a acumularlo. De 2009 en adelante la suma cuadra, pero "
+             "eso no prueba que los datos de entrada estén bien.",
+             CANON_CEROS_FALSOS,
+             "Por esos ceros la curva exagera la concentración entre 2009 y "
+             "2011.",
              "Depende de tener primero una cifra de canon por distrito y "
              "año ya resuelta (como «Canon y población por distrito»); a "
              "partir de ahí el cálculo es solo ordenar y acumular "
