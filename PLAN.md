@@ -2331,12 +2331,20 @@ unos 10 segundos. Antes de publicar se corrigieron cuatro cosas:
 Pedido: que nadie traiga archivos a mano. Cada ficha de DATOS tiene un solo
 botón, según la carpeta elegida: **DESCARGAR** si el archivo no está,
 **ACTUALIZAR** si está y la fuente puede cambiar, y **ningún botón** si está y
-es un dato cerrado. Las tablas calculadas siguen la misma regla: DESCARGAR
+es un dato cerrado. Un dato cerrado solo cuenta como «está» si es el archivo
+revisado: las dos tablas del repositorio se comparan por SHA-256, y
+`poblacion_distrital.parquet` lleva en su metadata (`version_fuentes`) las
+huellas de los archivos con que se armó. Así la copia que dejó la v1.6.1, con
+el mismo nombre y el 2016 multiplicado por 10, vuelve a mostrar DESCARGAR.
+Las tablas calculadas siguen la misma regla: DESCARGAR
 baja los parquet del MEF que falten y calcula solo esa tabla y lo que necesite
 (`derivadas.que_correr`). El catálogo queda en las 14 tablas que usa el
 informe de Power BI; NBI, pobreza, luminosidad, centros poblados, Lorenz,
 ficha técnica, censo de empleo y CUI_Coincidentes salen, y estos dos últimos
-ya no se generan.
+ya no se generan. Su código se retiró, junto con el de `panel_distrital` (§22)
+y el lector de la copia de población (§24): `censo.py`, `cui_coincidentes`,
+`panel_distrital`, `hallar_poblacion` y `derivadas.poblacion_distrital` ya no
+existen, aunque las secciones anteriores los nombren.
 
 ### 35.1 Población: del INEI, con huella
 
@@ -2360,10 +2368,14 @@ o un año, la tabla no se escribe. Sale de la copia del Observatorio:
   provincias y 108 distritos se compararon con el texto del PDF, fila por
   fila. Los 8 distritos que el boletín no trae figuran vacíos.
 - 2016 es el promedio de 2015 y 2017: una estimación, no una cifra del INEI.
-  Donde el promedio terminaba en ,5 la copia perdió el punto: 55 distritos y
-  6 provincias valían 10 veces lo debido. `poblacion.corregir_2016` lo
-  arregló celda por celda con esa evidencia (solo donde 2016 = 10 × promedio
-  y el promedio termina en ,5), nunca dividiendo en bloque.
+  Donde el promedio terminaba en ,5 la copia perdió el punto: 54 distritos y
+  6 provincias valían 10 veces lo debido. Se arregló celda por celda con esa
+  evidencia antes de publicar (solo donde 2016 = 10 × promedio y el promedio
+  termina en ,5), nunca dividiendo en bloque.
+- Solo hay 2016 donde 2015 y 2017 tienen dato. Inkawasi, Villa Virgen, Villa
+  Kintiarina y Megantoni no tienen 2015, y la copia promediaba con ese 0: les
+  daba la mitad de 2017 y duplicaba el canon per cápita. Su 2016 figura con 0
+  en la tabla publicada, que la app lee como vacío.
 - 2017 viene de la copia; no se localizó su fuente oficial.
 
 Con los dos tramos, el canon per cápita cubre desde 2009 y los valores de

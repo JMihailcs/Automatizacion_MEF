@@ -244,10 +244,13 @@ TODOS = [
              "El INEI y el MEF escriben distinto seis nombres, y un archivo "
              "que nadie revisó no debería entrar en silencio.",
              "El cuadro 2018-2026 de gob.pe coincide con la copia anterior "
-             "del Observatorio en todas las celdas de Cusco. 2007-2017 no "
+             "del Observatorio en 1 149 de 1 161 celdas de Cusco; las otras "
+             "12 son los cuatro distritos creados en 2021, que la copia ponía "
+             "en 0. 2007-2017 no "
              "tiene archivo oficial descargable: 2007-2015 coincide con el "
              "Boletín Especial N° 18 del INEI, 2016 es un promedio "
-             "(estimación) y 2017 viene de la copia. Si un archivo cambia, "
+             "(estimación, solo donde 2015 y 2017 tienen dato) y 2017 viene "
+             "de la copia. Si un archivo cambia, "
              "la huella no coincide y la app no lo usa."),
             ("Los ubigeos se rellenan con ceros",
              "`8` + provincia (2 dígitos) + distrito (2 dígitos).",

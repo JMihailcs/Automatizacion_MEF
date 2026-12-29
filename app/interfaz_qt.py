@@ -41,7 +41,7 @@ PASOS_DERIVADAS = [
     ("Proyectos",   "canon por CUI"),
     ("Por distrito", "canon municipal"),
     ("Municipal",   "presupuesto distrital"),
-    ("Población",   "INEI, gob.pe"),
+    ("Población",   "repositorio e INEI"),
     ("Per cápita",  "canon / población"),
 ]
 
@@ -376,6 +376,7 @@ class Ventana(QWidget):
         self.trabajador = None
         self._cola = []          # lo que pidio el boton de DATOS, en orden
         self._tablas = None      # None = todas las derivadas
+        self._ocupantes = set()  # que tiene ocupado el boton de DATOS
         self.nueva = None
 
         familias = set(QFontDatabase.families())
@@ -664,17 +665,25 @@ class Ventana(QWidget):
         self.arrancar()
         return True
 
+    def _ocupar_datos(self, quien, si):
+        """El boton de DATOS se libera cuando no queda nadie trabajando."""
+        if si:
+            self._ocupantes.add(quien)
+        else:
+            self._ocupantes.discard(quien)
+        self.datos.ocupar(bool(self._ocupantes))
+
     def _bajar_publicada(self, d):
-        self.datos.ocupar(True)
+        self._ocupar_datos("publicada", True)
         self._pub = TrabajadorPublicada(d.clave, flujo.carpeta_salida(self.cfg),
                                         self)
 
         def bien(_ruta):
-            self.datos.ocupar(False)
+            self._ocupar_datos("publicada", False)
             self.datos.refrescar()
 
         def mal(msg):
-            self.datos.ocupar(False)
+            self._ocupar_datos("publicada", False)
             self.datos.refrescar()
             QMessageBox.critical(self, "No se pudo descargar", msg)
 
@@ -704,7 +713,7 @@ class Ventana(QWidget):
         b.setCheckable(True)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setToolTip("Tablas que el tablero calcula a partir de ingreso y "
-                     "gasto, más el Banco de Inversiones y los censos.")
+                     "gasto, más el Banco de Inversiones y la población.")
         b.clicked.connect(lambda _=False: self._cambiar_conjunto(CLAVE_DERIVADAS))
         self.tabs[CLAVE_DERIVADAS] = b
         h.addWidget(b)
@@ -782,7 +791,8 @@ class Ventana(QWidget):
         self.m_pim.setVisible(False)
         self.t1.setText("TABLAS")
         self.t2.setText("DERIVADAS")
-        self.sub.setText("Desde ingreso y gasto, más el Banco de Inversiones y los censos del INEI.")
+        self.sub.setText("Desde ingreso y gasto, más el Banco de Inversiones "
+                         "y la población por distrito.")
         for m in (self.m_pia, self.m_pim, self.m_pri, self.m_filas):
             m.poner("—")
         self.m_pri.poner_etiqueta("Filas")
@@ -810,8 +820,9 @@ class Ventana(QWidget):
             self.escribir(f"  {nombre:<20} {refs:>3} referencias en los "
                           f"visuales   ({fuente})")
         self.escribir("")
-        self.escribir("La población se descarga del INEI (gob.pe) y se "
-                      "comprueba su huella antes de usarla.")
+        self.escribir("La población 2007-2017 se descarga del repositorio del "
+                      "proyecto y la 2018-2026 del INEI (gob.pe); se comprueba "
+                      "la huella de cada archivo antes de usarlo.")
         self.escribir("")
         self.escribir("Necesita que ingreso y gasto ya esten generados.")
 
@@ -1125,6 +1136,7 @@ class Ventana(QWidget):
         self.trabajador.fallo.connect(self._mal)
         self.trabajador.cancelado.connect(self._cancelado)
         self.trabajador.start()
+        self._ocupar_datos("automatizacion", True)
 
     def cancelar(self):
         if self.trabajador and self.trabajador.isRunning():
@@ -1170,6 +1182,7 @@ class Ventana(QWidget):
         self.barra.hide()
         self._tablas = None
         # lo que cambio en la carpeta cambia los botones de DATOS
+        self._ocupar_datos("automatizacion", bool(self._cola))
         self.datos.refrescar()
         if self._cola:
             QTimer.singleShot(0, self._siguiente)
@@ -1205,6 +1218,7 @@ class Ventana(QWidget):
     def _cancelado(self):
         """Cancelar no es fallar: no se grita, y lo bajado queda para reanudar."""
         self._cola, self._tablas = [], None
+        self._ocupar_datos("automatizacion", False)
         self._soltar()
         self.barra.hide()
         self.stepper.reiniciar()
@@ -1233,6 +1247,7 @@ class Ventana(QWidget):
 
     def _mal(self, msg):
         self._cola, self._tablas = [], None
+        self._ocupar_datos("automatizacion", False)
         self.datos.refrescar()
         self._soltar()
         self.stepper.fallar()

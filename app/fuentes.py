@@ -104,8 +104,16 @@ PUBLICADAS = {p.clave: p for p in (
     # La usa poblacion.py como tramo 2007-2017; no tiene ficha propia.
     Publicada("poblacion_2007_2017",
               "datos/publicados/poblacion_inei_2007_2017.parquet",
-              "99b84685f3f318b20f2928d171c3311f753f878b813ede0e3b3580107e000897"),
+              "2399e5e3db1d5766b8d3050ebad5b55962361ef599dc8b6aa740ffefd2f8373b"),
 )}
+
+
+def es_la_publicada(clave, ruta):
+    """True si `ruta` es, byte por byte, la tabla revisada."""
+    try:
+        return huella(ruta) == PUBLICADAS[clave].sha256
+    except OSError:
+        return False
 
 
 def bajar_publicada(clave, carpeta, avisar=print, cancelado=None):

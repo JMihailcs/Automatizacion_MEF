@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """La pantalla DATOS: conteos por tema y el boton de cada ficha segun la carpeta."""
-import os, re, sys, tempfile
+import gc, hashlib, io, os, re, shutil, sys, tempfile, threading
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -8,8 +8,10 @@ sys.path.insert(0, os.path.join(RAIZ, "app"))
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+from PySide6.QtCore import QEvent, QThread, Signal
 from PySide6.QtWidgets import QApplication, QLabel
 
+import flujo, fuentes, interfaz_qt, poblacion
 from panel_datos import PanelDatos
 
 fallos = []
@@ -33,6 +35,112 @@ def conteos(panel):
 
 def textos(panel):
     return [e.text() for e in panel.ficha.findChildren(QLabel)]
+
+
+class TrabajadorFalso(QThread):
+    """Ocupa el lugar de los hilos de la ventana: termina cuando se le dice."""
+    log = Signal(str)
+    paso = Signal(int, str, str)
+    progreso = Signal(object, object)
+    listo = Signal(object)
+    fallo = Signal(str)
+    cancelado = Signal()
+    creados = []
+
+    def __init__(self, *args, **kw):
+        super().__init__(next(a for a in args
+                              if isinstance(a, interfaz_qt.Ventana)))
+        self.seguir = threading.Event()
+        self.final = None
+        TrabajadorFalso.creados.append(self)
+
+    def run(self):
+        self.seguir.wait(10)
+        senal, args = self.final
+        getattr(self, senal).emit(*args)
+
+
+def terminar(app, hilo, senal, *args):
+    hilo.final = (senal, args)
+    hilo.seguir.set()
+    hilo.wait(10000)
+    app.processEvents()
+    app.processEvents()
+
+
+def probar_ventana(app, tmp):
+    """El boton de DATOS mientras corre algo, en la ventana de verdad."""
+    originales = {n: getattr(interfaz_qt, n) for n in
+                  ("Trabajador", "TrabajadorDerivadas", "TrabajadorPublicada")}
+    config, critico = flujo.CONFIG, interfaz_qt.QMessageBox.critical
+    buscar = interfaz_qt.Ventana._buscar_actualizacion
+    flujo.CONFIG = os.path.join(tmp, "config.json")
+    salida = os.path.join(tmp, "salida")
+    os.makedirs(salida)
+    flujo.guardar_carpeta(salida)
+    for n in originales:
+        setattr(interfaz_qt, n, TrabajadorFalso)
+    interfaz_qt.QMessageBox.critical = lambda *_: None
+    interfaz_qt.Ventana._buscar_actualizacion = lambda *_: None
+    hilos = TrabajadorFalso.creados
+    derivadas_ok = {"hechas": [("canon_per_capita", 1)], "filas": 1}
+    v = interfaz_qt.Ventana()
+    try:
+        boton = v.datos.btn_act
+        v.datos.elegir("canon_per_capita")
+        ok(boton.isEnabled(), "sin nada corriendo, el boton esta habilitado")
+
+        boton.click()
+        ok(len(hilos) == 1 and not boton.isEnabled(),
+           "al arrancar una automatizacion, el boton de DATOS se deshabilita")
+        with open(flujo.ruta_parquet("ingreso", v.cfg), "wb") as f:
+            f.write(b"x")
+        habilitado = []
+        siguiente = v._siguiente
+        v._siguiente = lambda: (habilitado.append(boton.isEnabled()),
+                                siguiente())
+        terminar(app, hilos[0], "listo", {
+            "pia": 0, "pim_vigente": 0, "principal": 0, "filas": 0,
+            "etiqueta_principal": "x", "corte": "x", "parquet": "x"})
+        ok(len(hilos) == 2 and habilitado == [False]
+           and not boton.isEnabled(),
+           "sigue deshabilitado entre un paso y el siguiente de la cola")
+        terminar(app, hilos[1], "listo", derivadas_ok)
+        ok(boton.isEnabled(), "y se habilita al terminar el ultimo")
+
+        v._cambiar_conjunto("ingreso")
+        for senal, args in (("fallo", ("x",)), ("cancelado", ())):
+            v.arrancar()
+            ocupado = not boton.isEnabled()
+            terminar(app, hilos[-1], senal, *args)
+            ok(ocupado and boton.isEnabled(),
+               f"si termina en «{senal}», tambien se habilita")
+
+        v.datos.elegir("renamu_transparencia")
+        boton.click()
+        publicada = hilos[-1]
+        v.arrancar()
+        auto = hilos[-1]
+        terminar(app, auto, "cancelado")
+        ok(auto is not publicada and not boton.isEnabled(),
+           "con una tabla del repositorio bajando, sigue deshabilitado")
+        terminar(app, publicada, "listo", "x")
+        ok(boton.isEnabled(), "y se habilita cuando esa descarga termina")
+    finally:
+        for h in hilos:
+            h.final = h.final or ("fallo", ("x",))
+            h.seguir.set()
+            h.wait(10000)
+        hilos.clear()
+        v.close()
+        v.deleteLater()
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
+        flujo.CONFIG = config
+        interfaz_qt.QMessageBox.critical = critico
+        interfaz_qt.Ventana._buscar_actualizacion = buscar
+        for n, clase in originales.items():
+            setattr(interfaz_qt, n, clase)
 
 
 def main():
@@ -89,12 +197,24 @@ def main():
         ok(boton() == "DESCARGAR", "la tabla fija que falta: DESCARGAR")
         ok(any("Advertencia: este índice fue elaborado" in t
                for t in textos(panel)), "la ficha RENAMU muestra la advertencia")
-        poner("renamu_indice_transparencia.parquet")
-        panel.refrescar()
-        ok(boton() is None, "ya descargada y estática, el boton desaparece")
-        os.remove(os.path.join(tmp, "renamu_indice_transparencia.parquet"))
-        panel.refrescar()
-        ok(boton() == "DESCARGAR", "y si se borra, vuelve DESCARGAR")
+        for clave in ("renamu_transparencia", "empleo_formal_informal"):
+            p = fuentes.PUBLICADAS[clave]
+            local = os.path.join(tmp, p.archivo)
+            panel.elegir(clave)
+            poner(p.archivo)
+            panel.refrescar()
+            ok(boton() == "DESCARGAR"
+               and panel.lbl_nota.text() ==
+               "EL ARCHIVO DE LA CARPETA NO ES EL REVISADO",
+               f"{clave}: un archivo alterado con ese nombre no cuenta")
+            shutil.copy(os.path.join(RAIZ, p.ruta_repo), local)
+            panel.refrescar()
+            ok(boton() is None,
+               f"{clave}: ya descargada y estática, el boton desaparece")
+            os.remove(local)
+            panel.refrescar()
+            ok(boton() == "DESCARGAR",
+               f"{clave}: y si se borra, vuelve DESCARGAR")
 
         # --- una calculada sigue la misma regla ---------------------------
         panel.elegir("canon_per_capita")
@@ -108,9 +228,37 @@ def main():
         ok(boton() == "ACTUALIZAR", "ya calculada: ACTUALIZAR")
         panel.elegir("poblacion_distrital")
         ok(boton() == "DESCARGAR", "la poblacion que falta: DESCARGAR")
-        poner("poblacion_distrital.parquet")
+        local = os.path.join(tmp, "poblacion_distrital.parquet")
+        pq.write_table(pa.table({
+            "ANIO": [2015, 2016, 2017], "PROVINCIA": ["PAUCARTAMBO"] * 3,
+            "DISTRITO": ["PAUCARTAMBO"] * 3,
+            "POBLACION": [13190.0, 133045.0, 13419.0],
+            "UBIGEO": ["081101"] * 3}), local)
         panel.refrescar()
-        ok(boton() is None, "la poblacion es fija: ya calculada, sin boton")
+        ok(boton() == "DESCARGAR",
+           "la poblacion que dejo la v1.6.1, con el 2016 x10: DESCARGAR")
+        with open(local, "wb") as f:
+            f.write(b"no es un parquet")
+        panel.refrescar()
+        ok(boton() == "DESCARGAR", "un archivo ilegible: DESCARGAR")
+        abrir, reales = fuentes._abrir, poblacion.FUENTES
+        try:
+            fuentes._abrir = lambda url: io.BytesIO(b"cuadro")
+            poblacion.FUENTES = [poblacion.Fuente(
+                "prueba", "t", "http://pagina", "http://x/c",
+                hashlib.sha256(b"cuadro").hexdigest(), "c.bin", [2018],
+                lambda _: [("080100", "CUSCO", 2018, 9.0),
+                           ("080101", "CUSCO", 2018, 5.0)])]
+            poblacion.construir(local, os.path.join(tmp, "crudos"),
+                                avisar=None)
+            panel.refrescar()
+            ok(boton() is None,
+               "la poblacion es fija: recien calculada, sin boton")
+        finally:
+            fuentes._abrir, poblacion.FUENTES = abrir, reales
+        panel.refrescar()
+        ok(boton() == "DESCARGAR",
+           "si se armo con otros archivos de origen: DESCARGAR")
 
         # --- cambiar de carpeta re-evalua -----------------------------------
         with tempfile.TemporaryDirectory(prefix="otra") as otra:
@@ -132,6 +280,9 @@ def main():
         panel.ocupar(False)
         ok(panel.btn_act.isEnabled(), "y se habilita al terminar")
         panel.close()
+
+        probar_ventana(app, tmp)
+        gc.collect()
 
     print()
     if fallos:

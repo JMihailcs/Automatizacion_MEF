@@ -16,7 +16,7 @@ datos le sirven: qué contesta cada fuente, cuál es la unidad de observación,
 qué advertencias tiene y qué significa cada campo. Las fichas van agrupadas por
 tema, con un filtro para ver solo las que se actualizan. Solo están las tablas
 que usa el informe de Power BI, y cada una tiene su botón: **DESCARGAR** si no
-está en la carpeta, **ACTUALIZAR** si está y puede cambiar, y ninguno si es un
+está en la carpeta (o no es el archivo revisado), **ACTUALIZAR** si está y puede cambiar, y ninguno si es un
 dato cerrado que ya está. Nadie tiene que traer archivos a mano.
 
 ## Para quien herede esto

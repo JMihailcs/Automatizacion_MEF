@@ -15,10 +15,12 @@ Hay dos tramos:
         compararon los 1 089 valores de sus 13 provincias y 108 distritos con
         el texto del PDF, fila por fila. Los 8 distritos que el boletin no
         trae (creados despues) figuran con 0, que aca se lee como vacio.
-      * 2016 es el promedio de 2015 y 2017: una ESTIMACION, no una cifra del
-        INEI. La copia habia perdido el punto decimal donde el promedio
-        terminaba en ,5 (valor x10); esas celdas se corrigieron una por una
-        con corregir_2016 antes de publicar.
+      * 2016 es el promedio de 2015 y 2017 donde los dos años tienen dato:
+        una ESTIMACION, no una cifra del INEI. La copia habia perdido el punto
+        decimal donde el promedio terminaba en ,5 (valor x10); esas celdas
+        (54 distritos y 6 provincias) se corrigieron una por una antes de
+        publicar. Inkawasi, Villa Virgen, Villa Kintiarina y Megantoni no
+        tienen dato de 2015: su 2016 figura con 0, que aca se lee como vacio.
       * 2017 viene de la copia del Observatorio; no se localizo su fuente
         oficial.
   - 2018-2026: el cuadro que el INEI publica en gob.pe. Comparado celda por
@@ -160,32 +162,26 @@ def ubigeo_mef(ub6):
     return str(int(ub6))
 
 
-# ------------------------------------------------------------- correccion 2016
-def corregir_2016(valores):
-    """Arregla el 2016 de la copia del Observatorio, con su propia evidencia.
-
-    `valores`: {(clave, anio): poblacion}. En esa copia el 2016 es el promedio
-    de 2015 y 2017, y donde el promedio terminaba en ,5 se perdio el punto:
-    quedo multiplicado por 10 (Paucartambo: 13 190 y 13 419 -> 133 045 en vez
-    de 13 304,5). Solo se divide la celda que cumple EXACTAMENTE eso; las
-    demas no se tocan. Devuelve (corregido, claves corregidas).
-    """
-    salida = dict(valores)
-    tocadas = []
-    for (k, a), v in valores.items():
-        if a != 2016 or v is None:
-            continue
-        v15, v17 = valores.get((k, 2015)), valores.get((k, 2017))
-        if v15 is None or v17 is None:
-            continue
-        media = (v15 + v17) / 2
-        if media % 1 == 0.5 and v == media * 10:
-            salida[(k, a)] = media
-            tocadas.append(k)
-    return salida, tocadas
-
-
 # ----------------------------------------------------------------- el armado
+def marca(fuentes_):
+    """De que archivos exactos sale la tabla: va escrita en su metadata."""
+    return "; ".join(f"{fu.clave}:{fu.sha256}" for fu in fuentes_)
+
+
+def vigente(ruta):
+    """True si `ruta` se armo con las FUENTES actuales.
+
+    Una tabla de una version anterior tiene el mismo nombre pero no esta
+    marca (o tiene otra), y puede traer el 2016 multiplicado por 10.
+    """
+    import pyarrow.parquet as pq
+    try:
+        meta = pq.read_schema(ruta).metadata or {}
+    except Exception:
+        return False
+    return meta.get(b"version_fuentes") == marca(FUENTES).encode()
+
+
 def construir(destino, crudos, avisar=print, cancelado=None, fuentes_=None):
     """Baja cada fuente (si falta), la lee y escribe poblacion_distrital.parquet.
 
@@ -238,6 +234,7 @@ def construir(destino, crudos, avisar=print, cancelado=None, fuentes_=None):
                   "(estimaciones y proyecciones del INEI; 2016 promediado)",
         "fuentes": "; ".join(f"{fu.clave}: {fu.pagina}"
                              for fu in (fuentes_ or FUENTES)),
+        "version_fuentes": marca(fuentes_ or FUENTES),
         "generado": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
     })
     os.makedirs(os.path.dirname(os.path.abspath(destino)) or ".", exist_ok=True)

@@ -22,6 +22,8 @@ distintas.
 """
 import os
 
+import fuentes, poblacion
+
 AUTOMATICA = "automatica"          # la app la trae y la vuelve a traer si cambia
 FIJA = "fija"                      # se trae una vez: es un dato cerrado
 EN_PREPARACION = "en_preparacion"  # su descarga automatica todavia se conecta
@@ -51,6 +53,8 @@ def actualizable(d):
 #   no esta en la carpeta              -> DESCARGAR
 #   esta y la fuente puede cambiar     -> ACTUALIZAR
 #   esta y es un dato cerrado          -> sin boton
+# Un dato cerrado solo cuenta como presente si es el archivo revisado: uno con
+# el mismo nombre pero alterado, ilegible o de una version anterior no esta.
 # Una tabla calculada sigue la misma regla: DESCARGAR trae lo que le falte y
 # la calcula.
 DESCARGAR = "DESCARGAR"
@@ -71,7 +75,13 @@ def ruta(d, carpeta):
 
 def presente(d, carpeta):
     r = ruta(d, carpeta)
-    return bool(r) and os.path.exists(r)
+    if not r or not os.path.exists(r):
+        return False
+    if d.actualiza != FIJA:
+        return True
+    if d.obtener == POR_REPOSITORIO:
+        return fuentes.es_la_publicada(d.clave, r)
+    return poblacion.vigente(r)
 
 
 def accion(d, carpeta):
@@ -182,9 +192,10 @@ POBLACION_2007_2017 = (
 
 POBLACION_2016 = (
     "2016 es el promedio de 2015 y 2017: una ESTIMACIÓN, no una cifra del "
-    "INEI. En la copia, donde el promedio terminaba en ,5 se había perdido el "
-    "punto decimal (55 distritos y 6 provincias valían 10 veces más); esas "
-    "celdas se corrigieron una por una.")
+    "INEI. Solo se calcula donde los dos años tienen dato; si falta uno, 2016 "
+    "queda vacío. En la copia, donde el promedio terminaba en ,5 se había "
+    "perdido el punto decimal (54 distritos y 6 provincias valían 10 veces "
+    "más); esas celdas se corrigieron una por una.")
 
 POBLACION_2017 = (
     "2017 viene de la copia del Observatorio; no se localizó su fuente "
@@ -314,8 +325,9 @@ TODOS = [
              "veces el mismo canon.",
              "Usa la población de su ficha: 2016 es una estimación (promedio "
              "de 2015 y 2017) y 2017 sale de la copia del Observatorio. Donde "
-             "la población está vacía (Inkawasi y Villa Virgen en 2015) el per "
-             "cápita también: el monto sí está.",
+             "la población está vacía el per cápita también: el monto sí "
+             "está. Pasa con Inkawasi, Villa Virgen, Villa Kintiarina y "
+             "Megantoni, que no tienen población hasta 2016 inclusive.",
              "Un distrito sin ninguna fila de canon gasífero ese año no "
              "aparece: no está en cero, falta.",
              "Valores de control para 2025, en soles por persona: Cusco 286, "
@@ -510,7 +522,7 @@ TODOS = [
              "Son estimaciones y PROYECCIONES del INEI, no conteos de censo.",
              "Inkawasi, Villa Virgen, Villa Kintiarina y Megantoni no figuran "
              "en el Boletín N° 18: de 2007 a 2015 su población está vacía, y "
-             "su 2016 es la mitad de 2017, porque el promedio se hizo con 0.",
+             "también en 2016, porque sin 2015 no hay promedio.",
              "Kumpirushiato, Cielo Punco, Manitea y Unión Asháninka se "
              "crearon en 2021: de 2007 a 2020 su población está vacía, no en "
              "cero.",

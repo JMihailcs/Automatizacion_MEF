@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Descargas con huella, la poblacion 2007-2026 y la correccion de 2016.
+"""Descargas con huella, la poblacion 2007-2026 y su 2016.
 
 Ninguna prueba sale a la red: `fuentes._abrir` se reemplaza por uno que
 devuelve bytes armados aca.
@@ -255,11 +255,17 @@ def main():
                if pv[(u, 2016)] > 5 * (pv[(u, 2015)] + pv[(u, 2017)]) / 2]
         ok(x10 == [], "2016: ningun distrito ni provincia queda multiplicado "
                       "por 10")
-        ok(all(pv[(u, 2016)] == (pv[(u, 2015)] + pv[(u, 2017)]) / 2
-               for u in provs | dists),
-           "2016 es exactamente el promedio de 2015 y 2017 en cada fila")
-        ok(poblacion.corregir_2016(pv)[1] == [],
-           "la correccion de 2016 ya no encuentra nada que corregir")
+        con_dato = {u for u in provs | dists
+                    if pv[(u, 2015)] and pv[(u, 2017)]}
+        ok(len(con_dato) == 121
+           and all(pv[(u, 2016)] == (pv[(u, 2015)] + pv[(u, 2017)]) / 2
+                   for u in con_dato),
+           "2016 es el promedio donde 2015 y 2017 tienen dato")
+        sin_2015 = {"080911": 5082, "080912": 2401, "080913": 2140,
+                    "080914": 8396}
+        ok(all(pv[(u, 2015)] == 0 and pv[(u, 2016)] == 0
+               and pv[(u, 2017)] == p17 for u, p17 in sin_2015.items()),
+           "los cuatro distritos sin 2015 tampoco tienen 2016, y si 2017")
         ok(pv[("081101", 2016)] == 13304.5 and pv[("080100", 2016)] % 1 == 0.5,
            "Paucartambo y la provincia de Cusco: el 2016 con su ,5")
 
@@ -296,6 +302,10 @@ def main():
         ok(por[("81101", 2016)]["POBLACION"] == 13304.5
            and por[("81101", 2016)]["PROVINCIA"] == "PAUCARTAMBO",
            "el 2016 corregido llega a la tabla final")
+        ok(all(por[(u[1:], 2016)]["POBLACION"] is None
+               and por[(u[1:], 2017)]["POBLACION"] == p17
+               for u, p17 in sin_2015.items()),
+           "sin dato de 2015, el 2016 queda vacio, no en la mitad de 2017")
 
         # el canon per capita con esa poblacion: 2025 igual, y desde 2009
         reales = [("01", "01", "CUSCO", "CUSCO", 34223082.87),
@@ -310,6 +320,12 @@ def main():
                       "PROVINCIA_EJECUTORA_NOMBRE": pn,
                       "DISTRITO_EJECUTORA_NOMBRE": dn, "MONTO_RECAUDADO": m}
                      for p, d, pn, dn, m in reales for anio in (2009, 2025)]
+        ing_filas += [dict(ing_filas[0], ANO_DOC=anio, PROVINCIA_EJECUTORA="09",
+                           DISTRITO_EJECUTORA=u[4:],
+                           PROVINCIA_EJECUTORA_NOMBRE="LA CONVENCION",
+                           DISTRITO_EJECUTORA_NOMBRE=u,
+                           MONTO_RECAUDADO=100.0 * p17)
+                      for u, p17 in sin_2015.items() for anio in (2016, 2017)]
         ing = os.path.join(tmp, "ing.parquet")
         pq.write_table(pa.Table.from_pylist(ing_filas), ing)
         cpc = derivadas.canon_per_capita(
@@ -323,6 +339,11 @@ def main():
                for _, _, _, d, _ in reales)
            and cp[(2009, "CUSCO")]["POBLACION"] == pv[("080101", 2009)],
            "2009 ya tiene poblacion y per capita")
+        ok(all(cp[(2016, u)]["MONTO_CANON"] == 100.0 * p17
+               and cp[(2016, u)]["CANON_PER_CAPITA"] is None
+               and cp[(2017, u)]["CANON_PER_CAPITA"] == 100.0
+               for u, p17 in sin_2015.items()),
+           "sin poblacion de 2016 el per capita queda vacio, no duplicado")
 
         # si falta un tramo, no se escribe nada a medias
         sin = os.path.join(tmp, "sin.parquet")
@@ -363,26 +384,6 @@ def main():
         ok(rechazo and not os.path.exists(sin),
            "un tramo al que le falta un año no produce tabla")
 
-        # --- la correccion de 2016 -----------------------------------------
-        # Paucartambo y Acomayo: el promedio termina en ,5 y quedo x10.
-        # Cusco: el promedio es entero, el 2016 esta bien y no se toca.
-        # Una celda x10 cuyo promedio NO termina en ,5 tampoco se toca: la
-        # regla es la evidencia, no dividir todo lo grande entre diez.
-        v = {("81101", 2015): 13190, ("81101", 2016): 133045, ("81101", 2017): 13419,
-             ("80201", 2015): 5552, ("80201", 2016): 55745, ("80201", 2017): 5597,
-             ("80101", 2015): 100, ("80101", 2016): 101, ("80101", 2017): 102,
-             ("99999", 2015): 100, ("99999", 2016): 1010, ("99999", 2017): 102,
-             ("00000", 2015): 0, ("00000", 2016): 0, ("00000", 2017): 0}
-        c, tocadas = poblacion.corregir_2016(v)
-        ok(c[("81101", 2016)] == 13304.5 and c[("80201", 2016)] == 5574.5,
-           "2016 x10 con promedio en ,5 vuelve al promedio")
-        ok(c[("80101", 2016)] == 101, "un 2016 correcto no se toca")
-        ok(c[("99999", 2016)] == 1010,
-           "sin la evidencia del ,5 no se divide: no es una division general")
-        ok(sorted(tocadas) == ["80201", "81101"] and c[("00000", 2016)] == 0,
-           "informa exactamente las celdas que corrigio")
-        ok(all(c[k] == v[k] for k in v if k[1] != 2016),
-           "los demas años quedan igual")
     finally:
         fuentes._abrir = original
         shutil.rmtree(tmp, ignore_errors=True)

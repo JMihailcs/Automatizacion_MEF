@@ -487,9 +487,12 @@ class PanelDatos(QWidget):
         if self.ocupado:
             nota = "TRABAJANDO…"
         elif self.accion == catalogo.DESCARGAR:
-            nota = ("SE DESCARGA LO QUE FALTE Y SE CALCULA"
-                    if d.obtener == catalogo.POR_CALCULO
-                    else "NO ESTÁ EN LA CARPETA ELEGIDA")
+            if d.obtener == catalogo.POR_CALCULO:
+                nota = "SE DESCARGA LO QUE FALTE Y SE CALCULA"
+            elif os.path.exists(self._ruta(d)):
+                nota = "EL ARCHIVO DE LA CARPETA NO ES EL REVISADO"
+            else:
+                nota = "NO ESTÁ EN LA CARPETA ELEGIDA"
         elif self.accion == catalogo.ACTUALIZAR:
             nota = "COMPRUEBA SI LA FUENTE CAMBIÓ"
         elif d.actualiza == catalogo.EN_PREPARACION:
