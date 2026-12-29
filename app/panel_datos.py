@@ -25,9 +25,8 @@ import catalogo
 import tema
 
 PUNTO = {catalogo.AUTOMATICA: tema.OK,
-         catalogo.ARCHIVO: tema.AVISO,
-         catalogo.NO_CONECTADA: tema.TINTA_TENUE,
-         catalogo.FIJA: tema.TINTA_SUAVE}
+         catalogo.FIJA: tema.TINTA_SUAVE,
+         catalogo.EN_PREPARACION: tema.TINTA_TENUE}
 
 
 class EtiquetaCorta(QLabel):
@@ -90,7 +89,7 @@ class FilaFuente(QPushButton):
 class GrupoTema(QWidget):
     """Un tema plegable: cabecera con conteo + las filas de sus fichas.
 
-    Plegado o desplegado es solo para no perderse entre 25 fichas; el
+    Plegado o desplegado es solo para no perderse entre las fichas; el
     filtro de arriba (todas / solo las que se actualizan) decide ADEMAS
     que fila se ve dentro del grupo, y si no queda ninguna el grupo entero
     se esconde.
@@ -270,6 +269,13 @@ class Ficha(QWidget):
                                   tema.TINTA_TENUE, 8))
         c.addSpacing(14)
 
+        # --- de donde sale: el metodo, en una linea de castellano ---
+        if dato.metodo:
+            c.addWidget(self._titulo("Cómo se obtiene"))
+            c.addSpacing(5)
+            c.addWidget(self._parrafo(dato.metodo))
+            c.addSpacing(14)
+
         # --- las advertencias, ANTES del detalle tecnico ---
         if dato.cuidado:
             c.addWidget(self._linea())
@@ -325,6 +331,7 @@ class PanelDatos(QWidget):
         self.filas = {}
         self.grupos = []
         self.solo_actualizables = False
+        self.ocupado = False
 
         raiz = QHBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
@@ -440,7 +447,8 @@ class PanelDatos(QWidget):
     def _acciones(self):
         h = QHBoxLayout()
         h.setSpacing(8)
-        self.btn_act = QPushButton("ACTUALIZAR")
+        self.accion = None
+        self.btn_act = QPushButton("DESCARGAR")
         self.btn_act.setObjectName("principal")
         self.btn_act.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_act.setFixedHeight(40)
@@ -467,27 +475,37 @@ class PanelDatos(QWidget):
         self.desp.verticalScrollBar().setValue(0)
 
         self.btn_fuente.setVisible(bool(d.url))
-        if d.actualiza == catalogo.AUTOMATICA:
-            self.btn_act.setEnabled(True)
-            self.btn_act.setText("ACTUALIZAR")
-            self.lbl_nota.setText("COMPRUEBA SI LA FUENTE CAMBIÓ")
-        elif d.actualiza == catalogo.ARCHIVO:
-            self.btn_act.setEnabled(False)
-            self.btn_act.setText("ACTUALIZAR")
-            self.lbl_nota.setText("DEJA EL ARCHIVO EN LA CARPETA DE SALIDA")
-        elif d.actualiza == catalogo.FIJA:
-            self.btn_act.setEnabled(False)
-            self.btn_act.setText("FIJA")
-            self.lbl_nota.setText("DATO CERRADO: NO SE VUELVE A ACTUALIZAR")
+        self._poner_boton(d)
+
+    def _poner_boton(self, d):
+        """La regla de catalogo.accion, a la vista: DESCARGAR, ACTUALIZAR o nada."""
+        self.accion = catalogo.accion(d, self.carpeta_fn())
+        self.btn_act.setVisible(self.accion is not None)
+        if self.accion:
+            self.btn_act.setText(self.accion)
+            self.btn_act.setEnabled(not self.ocupado)
+        if self.ocupado:
+            nota = "TRABAJANDO…"
+        elif self.accion == catalogo.DESCARGAR:
+            nota = ("SE DESCARGA LO QUE FALTE Y SE CALCULA"
+                    if d.obtener == catalogo.POR_CALCULO
+                    else "NO ESTÁ EN LA CARPETA ELEGIDA")
+        elif self.accion == catalogo.ACTUALIZAR:
+            nota = "COMPRUEBA SI LA FUENTE CAMBIÓ"
+        elif d.actualiza == catalogo.EN_PREPARACION:
+            nota = "LA DESCARGA AUTOMÁTICA LLEGA EN UNA PRÓXIMA VERSIÓN"
         else:
-            self.btn_act.setEnabled(False)
-            self.btn_act.setText("NO CONECTADA")
-            self.lbl_nota.setText("TODAVÍA NO SE TRAE")
+            nota = "YA ESTÁ EN LA CARPETA · DATO CERRADO"
+        self.lbl_nota.setText(nota)
+
+    def ocupar(self, si):
+        """Mientras corre una descarga el boton no se puede volver a apretar."""
+        self.ocupado = si
+        if self.ficha.dato:
+            self._poner_boton(self.ficha.dato)
 
     def _ruta(self, d):
-        if not d.archivo:
-            return None
-        return os.path.join(self.carpeta_fn() or "", d.archivo)
+        return catalogo.ruta(d, self.carpeta_fn())
 
     @staticmethod
     def _contar(ruta):
@@ -505,6 +523,10 @@ class PanelDatos(QWidget):
             QDesktopServices.openUrl(QUrl(d.url))
 
     def refrescar(self):
-        """Vuelve a contar las filas; se llama al volver a la seccion."""
+        """Vuelve a mirar la carpeta: filas y boton.
+
+        Se llama al volver a la seccion, al terminar una descarga y al
+        cambiar de carpeta: un archivo borrado vuelve a DESCARGAR.
+        """
         if self.ficha.dato:
             self.elegir(self.ficha.dato.clave)

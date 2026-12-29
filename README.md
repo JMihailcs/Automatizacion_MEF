@@ -7,15 +7,17 @@ Cámara de Comercio del Cusco, las deja listas para Power BI y para análisis, y
 ## Qué hace
 
 **AUTOMATIZACIONES** — descarga y procesa. Ingresos y gastos del MEF filtrados
-a Cusco, y diez tablas derivadas, con el Banco de Inversiones y los censos. Cada
-pestaña tiene un botón **CÓMO FUNCIONA** que muestra los pasos, las reglas con
-su evidencia, qué produce y qué puede fallar.
+a Cusco, y nueve tablas derivadas, con el Banco de Inversiones y la población
+del INEI. Cada pestaña tiene un botón **CÓMO FUNCIONA** que muestra los pasos,
+las reglas con su evidencia, qué produce y qué puede fallar.
 
 **DATOS** — el catálogo. Para quien llega al CEE y necesita saber si estos
 datos le sirven: qué contesta cada fuente, cuál es la unidad de observación,
 qué advertencias tiene y qué significa cada campo. Las fichas van agrupadas por
-tema, con un filtro para ver solo las que se actualizan. También están las que
-la app no actualiza: datos históricos cerrados y fuentes sin conectar.
+tema, con un filtro para ver solo las que se actualizan. Solo están las tablas
+que usa el informe de Power BI, y cada una tiene su botón: **DESCARGAR** si no
+está en la carpeta, **ACTUALIZAR** si está y puede cambiar, y ninguno si es un
+dato cerrado que ya está. Nadie tiene que traer archivos a mano.
 
 ## Para quien herede esto
 

@@ -141,14 +141,14 @@ se abandonaron o si se pensaban reconectar.
 
 ## Lo que queda sin automatizar
 
-Cuatro fuentes siguen siendo Excel cargado a mano, con 24 usos entre todas:
+Actualizado con §35 de `PLAN.md`. La población del INEI (2018-2026), el canon
+per cápita y los proyectos con canon por distrito ya los descarga o calcula
+CEE Datos; «Empleo formal e informal por distrito» y el índice RENAMU de
+transparencia se descargan del repositorio, porque no tienen fuente pública.
 
-| Tabla | Usos | Qué es |
+Queda pendiente:
+
+| Tabla | Usos | Qué falta |
 |---|---|---|
-| `RENAMU municipios karol.xlsx` | 16 | Registro Nacional de Municipalidades (INEI) |
-| `ultimo empleo formal` | 6 | empleo formal, mensual, por sexo |
-| `Poblacion_INEI_2007_2026.xlsx` | 1 | población por provincia (INEI) |
-| `empleo_panel_cusco_2007_2025.xlsx` | 1 | empleo informal, anual |
-
-Más los proyectos de inversión —`CUI_Coincidentes`, `ultimos proyectos`,
-`Tabla_PROYECTOS INTERSECTADOS`, 13 usos— que vienen del Banco de Inversiones.
+| `ultimo empleo formal` | 6 | conectar la descarga del MTPE |
+| población 2007-2017 | — | una fuente oficial descargable aprobada |

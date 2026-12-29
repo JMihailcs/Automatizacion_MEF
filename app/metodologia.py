@@ -166,7 +166,8 @@ TODOS = [
         "derivadas", "Tablas derivadas",
         "No descarga nada del MEF: recalcula las tablas de apoyo a partir de "
         "los dos parquet ya generados. Lo único que sale a la red son las "
-        "consultas al Banco de Inversiones y a los censos del INEI.",
+        "consultas al Banco de Inversiones y, la primera vez, el cuadro de "
+        "población del INEI.",
         pasos=[
             ("1 · BANCO DE INVERSIONES",
              "Consulta la ficha de cada proyecto en la consulta pública del "
@@ -178,23 +179,20 @@ TODOS = [
             ("2-4 · DIMENSIONES",
              "Años, provincias y distritos distintos que aparecen en ingreso "
              "o gasto. Son tablas de apoyo para que el tablero pueda filtrar."),
-            ("5 · CUI_COINCIDENTES",
-             "Los proyectos que están a la vez en el gasto del MEF y en el "
-             "Banco de Inversiones."),
-            ("6 · PROYECTOS",
+            ("5 · PROYECTOS",
              "Un renglón por proyecto y año, con lo que gastó de canon "
              "gasífero y su ficha registral."),
-            ("7 · CANON POR DISTRITO",
-             "Cuánto canon recibió cada municipalidad y qué hizo: ejecución, "
-             "concentración en diciembre, proyectos parados."),
-            ("8 · PRESUPUESTO MUNICIPAL",
+            ("6 · PROYECTOS POR DISTRITO",
+             "Los proyectos de canon gasífero de las municipalidades, por "
+             "distrito y año, con el tipo de recurso que los pagó."),
+            ("7 · PRESUPUESTO MUNICIPAL",
              "El presupuesto completo de cada municipalidad, todos los rubros."),
-            ("9 · CENSO",
-             "Trabajadores por distrito en los censos 2007 y 2017, desde "
-             "REDATAM, el sistema de consultas del INEI. Se descarga una sola "
-             "vez: un censo cerrado no cambia."),
-            ("10 · POBLACIÓN",
-             "Se queda solo con las filas de distrito del archivo del INEI."),
+            ("8 · POBLACIÓN",
+             "Descarga el cuadro de población del INEI de gob.pe (una vez), "
+             "comprueba su huella y se queda con los distritos de Cusco."),
+            ("9 · CANON PER CÁPITA",
+             "El canon gasífero que recibió cada municipalidad, entre su "
+             "población."),
         ],
         reglas=[
             ("Canon gasífero = rubro 18 + tipos 7, 8, M y N, proyectos que "
@@ -225,6 +223,27 @@ TODOS = [
              "El PIM del gasífero es literalmente cero en los datos: "
              "dividir el devengado entre él daría infinito. Las tasas solo "
              "valen para el rubro 18 completo."),
+            ("Canon per cápita: solo dinero municipal, sin saldos de balance",
+             "Los saldos de balance son canon de años anteriores que se "
+             "vuelve a registrar; y en Wanchaq, Cusco y Santa Ana hay otras "
+             "entidades (Gobierno Regional, COPESCO, universidades) que no "
+             "son la municipalidad.",
+             "Con NIVEL_GOBIERNO M, rubro 18, tipo «CANON GASIFERO» y sin "
+             "SALDOS DE BALANCE, 2025 da Cusco 286, Wanchaq 130, Santa Ana "
+             "1 687 y Calca 670 soles por persona: los valores esperados."),
+            ("Proyectos por distrito: gobiernos locales, por CUI, año y "
+             "distrito",
+             "Reemplaza a una tabla armada a mano, «Proyectos_Todos (CON "
+             "CONTEO EJECUTADO».",
+             "Reproduce sus 54 915 filas y su TIPOS_RECURSO; el monto "
+             "coincide al céntimo en 54 625 (99,47 %); las 290 restantes "
+             "difieren poco, en años que el MEF revisó después."),
+            ("La población se cruza por UBIGEO, con la huella verificada",
+             "El INEI y el MEF escriben distinto seis nombres, y un archivo "
+             "que nadie revisó no debería entrar en silencio.",
+             "El cuadro 2018-2026 de gob.pe coincide con la copia anterior "
+             "del Observatorio en todas las celdas de Cusco. Si el INEI lo "
+             "cambia, la huella no coincide y la app no lo usa."),
             ("Los ubigeos se rellenan con ceros",
              "`8` + provincia (2 dígitos) + distrito (2 dígitos).",
              "Concatenar sin rellenar da `'811'` en vez de `'80101'`, no "
@@ -234,12 +253,12 @@ TODOS = [
         produce=[
             ("banco_inversiones.parquet", "la ficha registral de cada proyecto"),
             ("Dim_anio · Dim_provincia · Dim_distrito", "tablas de apoyo"),
-            ("CUI_Coincidentes.parquet", "proyectos en el MEF y en el Banco"),
             ("ultimos proyectos.parquet", "canon gasífero por proyecto y año"),
-            ("panel_distrital.parquet", "el estado de cada distrito"),
+            ("proyectos_canon.parquet", "canon gasífero municipal por "
+                                        "proyecto, distrito y año"),
             ("panel_municipal.parquet", "el presupuesto municipal completo"),
-            ("censo_empleo.parquet", "empleo por distrito, 2007 y 2017"),
-            ("poblacion_distrital.parquet", "población corregida"),
+            ("poblacion_distrital.parquet", "población del INEI, 2018-2026"),
+            ("canon_per_capita.parquet", "canon municipal por habitante"),
             ("DICCIONARIO.md", "qué es cada tabla y cada campo, para quien "
                                "use estos datos sin abrir el tablero"),
         ],
@@ -247,15 +266,11 @@ TODOS = [
             ("«Falta generar ingreso y/o gasto»",
              "Las derivadas se calculan a partir de esos dos parquet. Hay que "
              "correr esas pestañas primero."),
-            ("«se omite: falta el archivo de población del INEI»",
-             "Ese dato no se puede descargar. Hay que dejar el archivo del "
-             "INEI en la carpeta de salida; el programa lo reconoce por sus "
-             "columnas, no por su nombre."),
-            ("«se omite: el INEI no respondió bien»",
-             "El portal del censo está caído o cambió. Las demás tablas salen "
-             "igual y se reintenta en la próxima corrida. Si pasa siempre, "
-             "revisar `app/censo.py`: ahí están las direcciones y los campos "
-             "del formulario."),
+            ("«el archivo descargado no es el que se revisó»",
+             "El INEI (o el repositorio) publicó otro archivo con la misma "
+             "dirección. La app no lo usa a propósito. Hay que revisarlo y, "
+             "si está bien, poner su nueva huella en `app/poblacion.py` o en "
+             "`app/fuentes.py`."),
             ("El Banco de Inversiones tarda muchísimo",
              "Son 20 000 consultas la primera vez, unos 40 minutos. Si tarda "
              "mucho más, el servidor del MEF está respondiendo mal y la app "
@@ -266,9 +281,10 @@ TODOS = [
              "Las otras 13 columnas salen igual del MEF."),
         ],
         codigo=[
-            ("app/derivadas.py", "las diez tablas y sus reglas"),
+            ("app/derivadas.py", "las tablas y sus reglas"),
             ("app/banco.py", "la consulta al Banco de Inversiones"),
-            ("app/censo.py", "la consulta a los censos del INEI"),
+            ("app/poblacion.py", "la población del INEI y sus fuentes"),
+            ("app/fuentes.py", "las descargas con huella verificada"),
             ("app/documentar.py", "el diccionario de datos"),
             ("app/catalogo.py", "qué es cada fuente, para la pantalla DATOS"),
         ]),

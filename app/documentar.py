@@ -31,11 +31,15 @@ def _ficha(d, filas=None):
         f"| Fuente | {d.fuente} |",
         f"| Estado | {catalogo.ESTADOS[d.actualiza][0]} |",
     ]
+    if d.url:
+        L.append(f"| Fuente oficial | {d.url} |")
     if d.archivo:
         L.append(f"| Archivo | `{d.archivo}` |")
     if filas is not None:
         L.append(f"| Filas | {filas:,} |".replace(",", " "))
     L.append("")
+    if d.metodo:
+        L += ["**Cómo se obtiene:** " + d.metodo, ""]
     if d.cuidado:
         L += ["**Antes de usarlo:**", ""]
         L += [f"- {c}" for c in d.cuidado]
@@ -77,17 +81,18 @@ def escribir(carpeta, generadas=None, avisar=print):
         "",
         "## Cómo citar",
         "",
-        "Las tablas en estado **Automatizada** o **Llega como archivo**, que "
-        "son las que procesa CEE Datos:",
+        "Las tablas que salen del MEF o del INEI, que son las que procesa "
+        "CEE Datos:",
         "",
         "> Fuentes públicas del Estado peruano (MEF, INEI). Procesado "
         f"por el Centro de Estudios Empresariales de la Cámara de Comercio "
         f"del Cusco con {version.NOMBRE} {version.VERSION}. Fecha de corte: "
         "la de `FECHA_CORTE`, en las tablas que la traen.",
         "",
-        "Las tablas en estado **Fija** o **No conectada** son copias que CEE "
-        "Datos no procesó: **esta cita no vale para ellas**. Se citan con la "
-        "Fuente de su propia ficha y con lo que dice «Antes de usarlo».",
+        "Las tablas elaboradas por el equipo del Observatorio (empleo formal "
+        "e informal, índice RENAMU) y la del MTPE **no se citan así**: se "
+        "citan con la Fuente de su propia ficha y con lo que dice «Antes de "
+        "usarlo».",
         "",
         "La fecha de corte importa: el MEF corrige meses ya cerrados, así que "
         "**dos descargas en fechas distintas no dan exactamente lo mismo**. "
@@ -97,9 +102,8 @@ def escribir(carpeta, generadas=None, avisar=print):
         "",
     ]
     L += ["## Estados", "",
-          "Cada ficha dice cuál de estos cuatro es el suyo:", ""]
-    for estado in (catalogo.AUTOMATICA, catalogo.ARCHIVO,
-                   catalogo.NO_CONECTADA, catalogo.FIJA):
+          "Cada ficha dice cuál de estos es el suyo:", ""]
+    for estado in catalogo.ESTADOS:
         etiqueta, explica = catalogo.ESTADOS[estado]
         L.append(f"- **{etiqueta}.** {explica}")
     L.append("")

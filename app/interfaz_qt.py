@@ -38,12 +38,11 @@ PASOS_DERIVADAS = [
     ("Dim_anio",    "años con dato"),
     ("Dim_prov.",   "13 provincias"),
     ("Dim_distr.",  "116 distritos"),
-    ("CUI_Coinc.",  "MEF ∩ Banco"),
     ("Proyectos",   "canon por CUI"),
-    ("Panel",       "estado del distrito"),
+    ("Por distrito", "canon municipal"),
     ("Municipal",   "presupuesto distrital"),
-    ("Censo",       "empleo por distrito"),
-    ("Población",   "INEI, distrital"),
+    ("Población",   "INEI, gob.pe"),
+    ("Per cápita",  "canon / población"),
 ]
 
 
@@ -93,16 +92,18 @@ class TrabajadorDerivadas(QThread):
     fallo = Signal(str)
     cancelado = Signal()
 
-    def __init__(self, ingreso, gasto, carpeta, banco, padre=None):
+    def __init__(self, ingreso, gasto, carpeta, banco, padre=None, tablas=None):
         super().__init__(padre)
         self.ingreso, self.gasto = ingreso, gasto
         self.carpeta, self.banco = carpeta, banco
+        self.tablas = tablas
 
     def run(self):
         try:
             import derivadas
             r = derivadas.correr(self.ingreso, self.gasto, self.carpeta,
-                                 banco=self.banco, avisar=self.log.emit,
+                                 banco=self.banco, tablas=self.tablas,
+                                 avisar=self.log.emit,
                                  paso=lambda n, e, d: self.paso.emit(n, e, d),
                                  progreso=lambda h, t: self.progreso.emit(h, t),
                                  cancelado=self.isInterruptionRequested)
@@ -273,6 +274,28 @@ class DialogoActualizaciones(QDialog):
         return caja
 
 
+class TrabajadorPublicada(QThread):
+    """Baja una de las tablas del repositorio, con su huella verificada."""
+    listo = Signal(str)
+    fallo = Signal(str)
+
+    def __init__(self, clave, carpeta, padre=None):
+        super().__init__(padre)
+        self.clave, self.carpeta = clave, carpeta
+
+    def run(self):
+        try:
+            import fuentes
+            self.listo.emit(fuentes.bajar_publicada(
+                self.clave, self.carpeta, avisar=None,
+                cancelado=self.isInterruptionRequested))
+        except Cancelado:
+            self.fallo.emit("Cancelado.")
+        except Exception as e:
+            self.fallo.emit(descargar.explicar(e)
+                            if not isinstance(e, RuntimeError) else str(e))
+
+
 class Descargador(QThread):
     progreso = Signal(object, object)   # ver la nota de Trabajador.progreso
     listo = Signal(str)
@@ -351,6 +374,8 @@ class Ventana(QWidget):
         self.cfg = flujo.leer_config()
         self.conjunto = conjuntos.POR_DEFECTO
         self.trabajador = None
+        self._cola = []          # lo que pidio el boton de DATOS, en orden
+        self._tablas = None      # None = todas las derivadas
         self.nueva = None
 
         familias = set(QFontDatabase.families())
@@ -592,15 +617,70 @@ class Ventana(QWidget):
             self.datos.refrescar()
 
     def _actualizar_desde_datos(self):
-        """El boton ACTUALIZAR de DATOS lleva a su automatizacion y la corre."""
+        """El boton de DATOS: DESCARGAR o ACTUALIZAR esa ficha.
+
+        - ingreso y gasto: su automatizacion.
+        - una tabla calculada: primero los parquet del MEF que necesite
+          (los que falten; con ACTUALIZAR, todos, porque la fuente puede
+          haber cambiado), despues solo esa tabla y sus dependencias.
+        - una tabla del repositorio: se baja ahi mismo, sin cambiar de
+          pantalla.
+        """
+        import catalogo, derivadas
         d = self.datos.ficha.dato
-        if not d:
+        accion = self.datos.accion
+        if not d or not accion:
             return
-        destino = {"ingreso": "ingreso", "gasto": "gasto"}.get(d.clave,
-                                                               CLAVE_DERIVADAS)
+        if self.trabajador and self.trabajador.isRunning():
+            return
+        if d.obtener == catalogo.POR_REPOSITORIO:
+            self._bajar_publicada(d)
+            return
+        if d.obtener in (catalogo.POR_INGRESO, catalogo.POR_GASTO):
+            cola = [(d.obtener, None)]
+        else:
+            cola = []
+            for c in ("ingreso", "gasto"):
+                if c in derivadas.insumos([d.clave]) and (
+                        accion == catalogo.ACTUALIZAR
+                        or not os.path.exists(flujo.ruta_parquet(c, self.cfg))):
+                    cola.append((c, None))
+            cola.append((CLAVE_DERIVADAS, [d.clave]))
+        self._cola = cola
         self.ir_a("auto")
-        self._cambiar_conjunto(destino)
+        self._siguiente()
+
+    def _siguiente(self):
+        """Corre el proximo paso de la cola del boton de DATOS."""
+        if not self._cola:
+            return False
+        # `listo` se emite desde dentro de run(): el hilo anterior puede
+        # seguir cerrandose, y arrancar() no arranca si lo ve vivo
+        if self.trabajador is not None:
+            self.trabajador.wait(10000)
+        clave, tablas = self._cola.pop(0)
+        self._cambiar_conjunto(clave)
+        self._tablas = tablas
         self.arrancar()
+        return True
+
+    def _bajar_publicada(self, d):
+        self.datos.ocupar(True)
+        self._pub = TrabajadorPublicada(d.clave, flujo.carpeta_salida(self.cfg),
+                                        self)
+
+        def bien(_ruta):
+            self.datos.ocupar(False)
+            self.datos.refrescar()
+
+        def mal(msg):
+            self.datos.ocupar(False)
+            self.datos.refrescar()
+            QMessageBox.critical(self, "No se pudo descargar", msg)
+
+        self._pub.listo.connect(bien)
+        self._pub.fallo.connect(mal)
+        self._pub.start()
 
     def _selector(self):
         """Las pestanas de conjunto. Ingreso y gasto miden cosas distintas y
@@ -729,6 +809,9 @@ class Ventana(QWidget):
         for nombre, refs, fuente in __import__("derivadas").TABLAS:
             self.escribir(f"  {nombre:<20} {refs:>3} referencias en los "
                           f"visuales   ({fuente})")
+        self.escribir("")
+        self.escribir("La población se descarga del INEI (gob.pe) y se "
+                      "comprueba su huella antes de usarla.")
         self.escribir("")
         self.escribir("Necesita que ingreso y gasto ya esten generados.")
 
@@ -976,6 +1059,8 @@ class Ventana(QWidget):
         self.cfg["carpeta"] = flujo.guardar_carpeta(ruta)
         self._mostrar_destino()
         self.escribir(f"Carpeta de salida: {self.cfg['carpeta']}")
+        # otra carpeta, otros archivos: los botones de DATOS cambian
+        self.datos.refrescar()
 
     def _mostrar_destino(self):
         """El pie que dice adonde van las cosas, segun la pestana."""
@@ -1015,17 +1100,20 @@ class Ventana(QWidget):
         self.lbl_estado.setStyleSheet(f"color:{tema.AZUL};")
 
         if self.conjunto is None:
+            import derivadas
             ing = flujo.ruta_parquet("ingreso", self.cfg)
             gas = flujo.ruta_parquet("gasto", self.cfg)
             faltan = [n for n, r in (("ingreso", ing), ("gasto", gas))
-                      if not os.path.exists(r)]
+                      if n in derivadas.insumos(self._tablas)
+                      and not os.path.exists(r)]
             if faltan:
                 self._mal("Falta generar " + " y ".join(faltan) +
                           ". Corre esas pestañas primero: las tablas "
                           "derivadas se calculan a partir de sus parquet.")
                 return
             self.trabajador = TrabajadorDerivadas(
-                ing, gas, flujo.carpeta_salida(self.cfg), None, self)
+                ing, gas, flujo.carpeta_salida(self.cfg), None, self,
+                tablas=self._tablas)
             self.trabajador.progreso.connect(self._avance_banco)
         else:
             self.trabajador = Trabajador(flujo.ruta_parquet(self.conjunto.clave, self.cfg),
@@ -1080,6 +1168,11 @@ class Ventana(QWidget):
     def _bien(self, r):
         self._soltar()
         self.barra.hide()
+        self._tablas = None
+        # lo que cambio en la carpeta cambia los botones de DATOS
+        self.datos.refrescar()
+        if self._cola:
+            QTimer.singleShot(0, self._siguiente)
         if "hechas" in r:                     # vino de las tablas derivadas
             self.m_pri.poner(tema.miles(r["filas"]))
             self.m_filas.poner(str(len(r["hechas"])))
@@ -1111,6 +1204,7 @@ class Ventana(QWidget):
 
     def _cancelado(self):
         """Cancelar no es fallar: no se grita, y lo bajado queda para reanudar."""
+        self._cola, self._tablas = [], None
         self._soltar()
         self.barra.hide()
         self.stepper.reiniciar()
@@ -1124,6 +1218,7 @@ class Ventana(QWidget):
         corriendo, eso es comportamiento indefinido y revienta al destruir la
         aplicacion (SIGSEGV en deleteChildren). Hay que pararlos antes."""
         hilos = [h for h in (self.trabajador,
+                             getattr(self, "_pub", None),
                              getattr(self, "_desc", None),
                              getattr(self, "_buscador", None))
                  if h is not None and h.isRunning()]
@@ -1137,6 +1232,8 @@ class Ventana(QWidget):
         evento.accept()
 
     def _mal(self, msg):
+        self._cola, self._tablas = [], None
+        self.datos.refrescar()
         self._soltar()
         self.stepper.fallar()
         self.lbl_estado.setText("FALLÓ")

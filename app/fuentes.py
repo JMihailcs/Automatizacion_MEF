@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Descargas de archivo unico con huella verificada (SHA-256).
+
+Sirve para dos cosas:
+
+  - archivos de una fuente PUBLICA que no cambian solos: el cuadro de
+    poblacion del INEI. Se baja de la pagina oficial y se compara su huella
+    con la que se reviso a mano. Si el INEI lo reemplaza, la huella cambia y
+    la app se NIEGA a usarlo en vez de tragarse un archivo que nadie miro.
+  - las dos tablas que no tienen fuente publica y que se aprobaron para el
+    repositorio (datos/publicados/). Se bajan de GitHub con la misma regla.
+
+Un archivo que no coincide nunca llega a la carpeta: se escribe en un
+temporal, se mide, y solo si coincide se renombra al nombre final.
+"""
+import hashlib, os, urllib.request
+
+import version
+from cancelar import revisar
+
+AGENTE = "automatizacion-mef/1.0 (Camara de Comercio del Cusco)"
+ESPERA = 60
+TROZO = 1 << 16
+
+
+class HuellaDistinta(RuntimeError):
+    """El archivo bajado no es el que se reviso."""
+
+
+def _abrir(url):
+    """Abre la URL. Las pruebas lo reemplazan: nunca salen a la red."""
+    req = urllib.request.Request(url, headers={"User-Agent": AGENTE})
+    return urllib.request.urlopen(req, timeout=ESPERA)
+
+
+def huella(ruta):
+    h = hashlib.sha256()
+    with open(ruta, "rb") as f:
+        for trozo in iter(lambda: f.read(TROZO), b""):
+            h.update(trozo)
+    return h.hexdigest()
+
+
+def bajar(url, destino, sha256, avisar=print, cancelado=None):
+    """Deja `destino` con el contenido de `url`, solo si su SHA-256 es el esperado.
+
+    Si `destino` ya existe y coincide, no sale a la red. Devuelve la ruta.
+    """
+    avisar = avisar or (lambda *_: None)
+    if os.path.exists(destino) and huella(destino) == sha256:
+        avisar(f"     {os.path.basename(destino)}: ya estaba, huella correcta")
+        return destino
+    os.makedirs(os.path.dirname(os.path.abspath(destino)) or ".", exist_ok=True)
+    tmp = destino + ".parcial"
+    h = hashlib.sha256()
+    try:
+        with _abrir(url) as r, open(tmp, "wb") as f:
+            for trozo in iter(lambda: r.read(TROZO), b""):
+                revisar(cancelado)
+                h.update(trozo)
+                f.write(trozo)
+        if h.hexdigest() != sha256:
+            raise HuellaDistinta(
+                f"{os.path.basename(destino)}: el archivo descargado no es el "
+                f"que se revisó (SHA-256 {h.hexdigest()[:12]}…, se esperaba "
+                f"{sha256[:12]}…). No se usa. Si la fuente publicó una "
+                f"versión nueva, hay que revisarla y actualizar la huella en "
+                f"el código.")
+        os.replace(tmp, destino)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    avisar(f"     {os.path.basename(destino)}: descargado, huella correcta")
+    return destino
+
+
+# ---------------------------------------------------------------------------
+# Las tablas aprobadas para el repositorio. Ninguna otra tabla de datos se
+# publica ahi: todo lo demas se baja de su fuente o se calcula.
+class Publicada:
+    def __init__(self, clave, ruta_repo, sha256):
+        self.clave = clave
+        self.ruta_repo = ruta_repo          # dentro del repositorio
+        self.sha256 = sha256
+
+    @property
+    def archivo(self):
+        return os.path.basename(self.ruta_repo)
+
+    @property
+    def url(self):
+        return (f"https://raw.githubusercontent.com/{version.REPO}/main/"
+                f"{self.ruta_repo}")
+
+
+PUBLICADAS = {p.clave: p for p in (
+    Publicada("empleo_formal_informal",
+              "datos/publicados/empleo_formal_informal_distrito.parquet",
+              "2cfd72b9cd0ec467f8835752c1baba88079726c70581b45b578bb29dae44ca67"),
+    Publicada("renamu_transparencia",
+              "datos/publicados/renamu_indice_transparencia.parquet",
+              "d951d45165f5362cb16eb12022783586f11523c63786b2087dd7c18562793d10"),
+)}
+
+
+def bajar_publicada(clave, carpeta, avisar=print, cancelado=None):
+    p = PUBLICADAS[clave]
+    return bajar(p.url, os.path.join(carpeta, p.archivo), p.sha256,
+                 avisar=avisar, cancelado=cancelado)

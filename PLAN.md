@@ -2323,3 +2323,62 @@ unos 10 segundos. Antes de publicar se corrigieron cuatro cosas:
    lo que se escribe. Una respuesta incompleta no se guarda.
 4. **El catálogo prometía un corte formal/informal y el censo 2025**, que la
    tabla no trae (§33.1 y §33.4).
+
+---
+
+## 35. Nada a mano: el botón de DATOS y las tablas que usa el informe
+
+Pedido: que nadie traiga archivos a mano. Cada ficha de DATOS tiene un solo
+botón, según la carpeta elegida: **DESCARGAR** si el archivo no está,
+**ACTUALIZAR** si está y la fuente puede cambiar, y **ningún botón** si está y
+es un dato cerrado. Las tablas calculadas siguen la misma regla: DESCARGAR
+baja los parquet del MEF que falten y calcula solo esa tabla y lo que necesite
+(`derivadas.que_correr`). El catálogo queda en las 14 tablas que usa el
+informe de Power BI; NBI, pobreza, luminosidad, centros poblados, Lorenz,
+ficha técnica, censo de empleo y CUI_Coincidentes salen, y estos dos últimos
+ya no se generan.
+
+### 35.1 Población: del INEI, con huella
+
+El cuadro 2018-2026 de gob.pe (publicación 6894980) se comparó con la copia
+del Observatorio (`poblacion_inei.parquet`): 1 149 de 1 161 celdas de Cusco
+iguales; las 12 restantes son los cuatro distritos creados en 2021, que el
+INEI marca «Distrito creado en 2021» y la copia ponía en 0. Ahora la tabla
+sale de ese cuadro, verificado por SHA-256, cruzado por ubigeo y con los
+nombres del MEF (los seis que el INEI escribe distinto coinciden con
+`Dim_distrito` y `Dim_provincia` después de normalizar).
+
+2007-2017 queda **pendiente de decisión**: el INEI publica 2007-2015 solo en
+PDF (Boletín Especial N° 18, que coincide con la copia: 1 247 503 en 2007) y
+no se halló un archivo oficial para 2016 y 2017. Agregar ese tramo es una
+entrada más en `poblacion.FUENTES`.
+
+En la copia, el 2016 es el promedio de 2015 y 2017, y donde terminaba en ,5
+perdió el punto: 55 distritos y 6 provincias valen 10 veces lo debido.
+`poblacion.corregir_2016` lo arregla celda por celda con esa evidencia, nunca
+dividiendo en bloque.
+
+### 35.2 Canon per cápita, solo municipal y sin saldos
+
+Ingreso, `NIVEL_GOBIERNO` M, rubro 18, tipo de recurso con «CANON GASIFERO»,
+sin la genérica SALDOS DE BALANCE, entre la población del INEI. 2025: Cusco
+286, Wanchaq 130, Santa Ana 1 687, Calca 670 soles por persona, los valores
+esperados. Con el monto de todas las entidades del distrito, Wanchaq, Cusco y
+Santa Ana salían inflados por el Gobierno Regional, COPESCO y universidades.
+
+### 35.3 Proyectos con canon por distrito
+
+Reemplaza a «Proyectos_Todos (CON CONTEO EJECUTADO». Regla: gasto, rubro 18,
+tipos 7/8/M/N, `NIVEL_GOBIERNO` M, CUI que empieza en 2, por (CUI, año,
+provincia, distrito). Contra la copia (2012-2025): las mismas 54 915 claves,
+TIPOS_RECURSO igual en todas, MONTO_TOTAL igual al céntimo en 54 625
+(99,47 %). Las 290 restantes difieren poco y se concentran en 2024 (105) y
+2013 (63), lo que es consistente con meses que el MEF revisó después. Los 4 285 nombres distintos son
+caracteres mal codificados en la copia.
+
+### 35.4 Las dos tablas sin fuente pública
+
+«Empleo formal e informal por distrito» y el índice RENAMU de transparencia
+son agregados por distrito y año, sin datos de personas. Son las únicas
+tablas de datos aprobadas para el repositorio (`datos/publicados/`); la app
+las baja de ahí y rechaza un archivo cuya huella no sea la revisada.
