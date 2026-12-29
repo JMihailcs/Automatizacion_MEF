@@ -140,7 +140,7 @@ def main():
     # --- el diccionario sale del catalogo, no de una copia ---------------
     tmp = tempfile.mkdtemp(prefix="meddoc")
     try:
-        doc = documentar.escribir(tmp, {}, avisar=lambda *_: None)
+        doc = documentar.escribir(tmp, avisar=lambda *_: None)
         texto = open(doc, encoding="utf-8").read()
         for d in catalogo.TODOS:
             ok(d.titulo in texto, f"el diccionario incluye «{d.titulo[:28]}»")

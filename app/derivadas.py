@@ -593,6 +593,10 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
     `tablas`: solo esas (y lo que necesiten); None = todas. Lo unico que sale
     a la red es el Banco de Inversiones y, la primera vez, los dos
     archivos de poblacion (repositorio e INEI).
+
+    Si la poblacion no se puede traer, corriendo todas se omiten ella y el
+    canon per capita, con el motivo, y las demas se terminan; si se pidieron
+    tablas concretas, falla.
     """
     from cancelar import revisar
     avisar = avisar or (lambda *_: None)
@@ -635,7 +639,7 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
                  cancelado=cancelado)
         return pq.read_table(banco)
 
-    hechas, omitidas = [], []
+    hechas, omitidas = [], {}
     trabajos = [
         ("banco_inversiones", traer_banco),
         ("Dim_anio",         lambda: dim_anio(ingreso, gasto, ruta("Dim_anio"),
@@ -666,9 +670,18 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
         i = numero[nombre]
         marcar(i, "curso", nombre)
         avisar(f"{k}/{len(trabajos)}  {nombre}")
-        t = hacer()
+        if nombre == "canon_per_capita" and "poblacion_distrital" in omitidas:
+            t, motivo = None, "necesita poblacion_distrital, que se omitió"
+        else:
+            try:
+                t, motivo = hacer(), "no se consultó la fuente"
+            except RuntimeError as e:
+                if tablas or nombre != "poblacion_distrital":
+                    raise
+                t, motivo = None, str(e)
         if t is None:
-            omitidas.append(nombre)
+            omitidas[nombre] = motivo
+            avisar(f"     OMITIDA: {motivo}")
             marcar(i, "hecho", "omitida")
         else:
             hechas.append((nombre, t.num_rows))
@@ -676,13 +689,15 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
     # El diccionario se escribe SIEMPRE, aunque alguna tabla se haya omitido:
     # tambien sirve saber que existe y por que falta.
     import documentar
-    documentar.escribir(carpeta, dict(hechas), avisar=avisar)
+    documentar.escribir(carpeta, avisar=avisar)
 
     avisar("")
-    avisar(f"Listo: {len(hechas)} tabla(s) en {carpeta}")
-    if omitidas:
-        avisar(f"Omitidas por falta de fuente: {', '.join(omitidas)}")
-    return {"carpeta": carpeta, "hechas": hechas, "omitidas": omitidas,
+    avisar(f"{'Incompleto' if omitidas else 'Listo'}: {len(hechas)} tabla(s) "
+           f"en {carpeta}")
+    for nombre, motivo in omitidas.items():
+        avisar(f"Omitida, no se actualizó: {nombre} ({motivo})")
+    return {"carpeta": carpeta, "hechas": hechas,
+            "omitidas": list(omitidas.items()),
             "filas": sum(n for _, n in hechas)}
 
 

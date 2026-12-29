@@ -4,7 +4,7 @@
 Ninguna prueba sale a la red: `fuentes._abrir` se reemplaza por uno que
 devuelve bytes armados aca.
 """
-import hashlib, io, os, shutil, sys, tempfile, zipfile
+import hashlib, io, os, re, shutil, sys, tempfile, urllib.error, zipfile
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "app"))
@@ -107,6 +107,98 @@ CUADRO = [
         + ["Distrito creado en 2021"] * 3 + ["4"] * 6,
     ["150101", "LIMA"] + ["3"] * 9,     # otro departamento: no entra
 ]
+
+
+def filas_en_diccionario(carpeta):
+    """{archivo: filas} segun las fichas de DICCIONARIO.md."""
+    with open(os.path.join(carpeta, "DICCIONARIO.md"), encoding="utf-8") as f:
+        texto = f.read()
+    return {m.group(1): int(m.group(2).replace(" ", ""))
+            for m in re.finditer(r"\| Archivo \| `(.+?)` \|\n"
+                                 r"\| Filas \| ([\d ]+) \|", texto)}
+
+
+def probar_corrida(tmp, ing, f0717, f1826, bytes0717, control):
+    """La poblacion que falla: corriendo todas se omite; pedida, falla."""
+    gas = os.path.join(tmp, "gas.parquet")
+    pq.write_table(pa.Table.from_pylist([{
+        "ANO_EJE": 2025, "MES_EJE": 1, "NIVEL_GOBIERNO": "M",
+        "NIVEL_GOBIERNO_NOMBRE": "GOBIERNOS LOCALES",
+        "PRODUCTO_PROYECTO": "2001", "PRODUCTO_PROYECTO_NOMBRE": "PISTA",
+        "PROVINCIA_EJECUTORA": "01", "DISTRITO_EJECUTORA": d,
+        "PROVINCIA_EJECUTORA_NOMBRE": "CUSCO",
+        "DISTRITO_EJECUTORA_NOMBRE": n, "EJECUTORA_NOMBRE": n,
+        "FUNCION_NOMBRE": "TRANSPORTE", "MONTO_PIA": 1.0, "MONTO_PIM": 2.0,
+        "MONTO_DEVENGADO": 1.0, "RUBRO": "18", "TIPO_RECURSO": "N",
+        "TIPO_RECURSO_NOMBRE": "SUB CUENTA - CANON GASIFERO, REGALIAS"}
+        for d, n in (("01", "CUSCO"), ("08", "WANCHAQ"))]), gas)
+    corto = poblacion.Fuente(
+        f1826.clave, "t", "http://pagina", f1826.url, f1826.sha256,
+        f1826.archivo, range(2018, 2028), f1826.leer)
+
+    def sin_red(url):
+        if url == f1826.url:
+            raise urllib.error.URLError("getaddrinfo failed")
+        return io.BytesIO(bytes0717)
+
+    con_red = {f0717.url: bytes0717, f1826.url: control}
+    casos = [
+        ("sin red", sin_red, [f0717, f1826], "cdn.www.gob.pe"),
+        ("huella distinta", RedPorUrl({**con_red, f1826.url: control + b"x"}),
+         [f0717, f1826], "no es el que se revisó"),
+        ("falta un año", RedPorUrl(con_red), [f0717, corto], "2027"),
+    ]
+    las_dos = ("poblacion_distrital", "canon_per_capita")
+    otras = {"Dim_anio", "Dim_provincia", "Dim_distrito", "ultimos proyectos",
+             "proyectos_canon", "panel_municipal"}
+    reales = poblacion.FUENTES
+    try:
+        for k, (caso, red, fuentes_, motivo) in enumerate(casos):
+            fuentes._abrir, poblacion.FUENTES = red, fuentes_
+            carpeta = os.path.join(tmp, f"corrida{k}")
+            os.makedirs(carpeta)
+            previos = [os.path.join(carpeta, n + ".parquet") for n in las_dos]
+            for p in previos:
+                with open(p, "wb") as f:
+                    f.write(b"anterior")
+            log = []
+            r = derivadas.correr(ing, gas, carpeta, avisar=log.append,
+                                 consultar_banco=False)
+            omitidas = dict(r["omitidas"])
+            ok({n for n, _ in r["hechas"]} == otras
+               and set(las_dos) <= set(omitidas),
+               f"{caso}: corriendo todas, las otras tablas se terminan")
+            ok(motivo in omitidas["poblacion_distrital"]
+               and "poblacion_distrital" in omitidas["canon_per_capita"]
+               and any("canon_per_capita" in x for x in log[-2:])
+               and any(motivo in x for x in log[-3:]),
+               f"{caso}: el cierre nombra las omitidas y dice por que")
+            ok(filas_en_diccionario(carpeta).get("Dim_distrito.parquet", 0) > 0,
+               f"{caso}: el diccionario se escribe igual")
+            for pedida in las_dos:
+                try:
+                    derivadas.correr(ing, gas, carpeta, avisar=None,
+                                     tablas=[pedida])
+                    fallo = ""
+                except RuntimeError as e:
+                    fallo = str(e)
+                ok(motivo in fallo, f"{caso}: pedida {pedida}, la corrida falla")
+            ok(all(open(p, "rb").read() == b"anterior" for p in previos),
+               f"{caso}: los archivos anteriores quedan como estaban")
+
+        fuentes._abrir, poblacion.FUENTES = RedPorUrl(con_red), [f0717, f1826]
+        carpeta = os.path.join(tmp, "corrida_bien")
+        r = derivadas.correr(ing, gas, carpeta, avisar=None,
+                             consultar_banco=False)
+        ok({n for n, _ in r["hechas"]} == otras | set(las_dos),
+           "con la poblacion disponible se generan todas")
+        antes = filas_en_diccionario(carpeta)
+        derivadas.correr(ing, gas, carpeta, avisar=None, tablas=["Dim_anio"])
+        ok(antes["panel_municipal.parquet"] == 2 and len(antes) == 8
+           and filas_en_diccionario(carpeta) == antes,
+           "recalcular una sola tabla no borra las filas de las demas")
+    finally:
+        poblacion.FUENTES = reales
 
 
 def main():
@@ -273,7 +365,7 @@ def main():
         bytes0717 = open(os.path.join(RAIZ, p0717.ruta_repo), "rb").read()
         control = xlsx_falso(CUADRO_CONTROL)
         f1826_prueba = poblacion.Fuente(
-            "inei_2018_2026", "t", "http://pagina", "http://x/control.xlsx",
+            "inei_2018_2026", "t", "http://pagina", "https://cdn.www.gob.pe/control.xlsx",
             sha(control), "control.xlsx", ANIOS,
             lambda r: poblacion.leer_cuadro_inei(r, ANIOS))
         dos = [f0717, f1826_prueba]
@@ -366,10 +458,11 @@ def main():
             poblacion.construir(sin, os.path.join(tmp, "crudos4"), avisar=None,
                                 fuentes_=dos)
             rechazo = False
-        except OSError:
-            rechazo = True
+        except RuntimeError as e:
+            rechazo = "control.xlsx" in str(e) and "cdn.www.gob.pe" in str(e)
         ok(rechazo and not os.path.exists(sin),
-           "si 2018-2026 no baja, no queda una tabla solo con 2007-2017")
+           "si 2018-2026 no baja, dice que archivo y servidor, y no queda una "
+           "tabla solo con 2007-2017")
         corto = poblacion.Fuente(
             "corto", "t", "http://pagina", f1826_prueba.url, sha(control),
             "control.xlsx", range(2017, 2027),
@@ -383,6 +476,8 @@ def main():
             rechazo = "2017" in str(e)
         ok(rechazo and not os.path.exists(sin),
            "un tramo al que le falta un año no produce tabla")
+
+        probar_corrida(tmp, ing, f0717, f1826_prueba, bytes0717, control)
 
     finally:
         fuentes._abrir = original

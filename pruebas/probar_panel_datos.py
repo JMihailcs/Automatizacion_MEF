@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """La pantalla DATOS: conteos por tema y el boton de cada ficha segun la carpeta."""
-import gc, hashlib, io, os, re, shutil, sys, tempfile, threading
+import gc, hashlib, io, os, re, shutil, sys, tempfile, threading, urllib.error
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -73,6 +73,7 @@ def probar_ventana(app, tmp):
     originales = {n: getattr(interfaz_qt, n) for n in
                   ("Trabajador", "TrabajadorDerivadas", "TrabajadorPublicada")}
     config, critico = flujo.CONFIG, interfaz_qt.QMessageBox.critical
+    aviso, avisos = interfaz_qt.QMessageBox.warning, []
     buscar = interfaz_qt.Ventana._buscar_actualizacion
     flujo.CONFIG = os.path.join(tmp, "config.json")
     salida = os.path.join(tmp, "salida")
@@ -81,9 +82,11 @@ def probar_ventana(app, tmp):
     for n in originales:
         setattr(interfaz_qt, n, TrabajadorFalso)
     interfaz_qt.QMessageBox.critical = lambda *_: None
+    interfaz_qt.QMessageBox.warning = lambda _v, _t, texto: avisos.append(texto)
     interfaz_qt.Ventana._buscar_actualizacion = lambda *_: None
     hilos = TrabajadorFalso.creados
-    derivadas_ok = {"hechas": [("canon_per_capita", 1)], "filas": 1}
+    derivadas_ok = {"hechas": [("canon_per_capita", 1)], "filas": 1,
+                    "omitidas": []}
     v = interfaz_qt.Ventana()
     try:
         boton = v.datos.btn_act
@@ -107,6 +110,20 @@ def probar_ventana(app, tmp):
            "sigue deshabilitado entre un paso y el siguiente de la cola")
         terminar(app, hilos[1], "listo", derivadas_ok)
         ok(boton.isEnabled(), "y se habilita al terminar el ultimo")
+        ok(v.lbl_estado.text() == "LISTO" and not avisos,
+           "sin omitidas, termina en LISTO y sin avisos")
+
+        with open(flujo.ruta_parquet("gasto", v.cfg), "wb") as f:
+            f.write(b"x")
+        v._cambiar_conjunto(interfaz_qt.CLAVE_DERIVADAS)
+        v.arrancar()
+        terminar(app, hilos[-1], "listo", {
+            "hechas": [("Dim_anio", 1)], "filas": 1,
+            "omitidas": [("poblacion_distrital", "no hay red")]})
+        ok(v.lbl_estado.text() != "LISTO"
+           and "poblacion_distrital" in v.pie_res.text()
+           and avisos == ["poblacion_distrital: no hay red"],
+           "con omitidas no dice LISTO: nombra la tabla y el motivo")
 
         v._cambiar_conjunto("ingreso")
         for senal, args in (("fallo", ("x",)), ("cancelado", ())):
@@ -138,6 +155,7 @@ def probar_ventana(app, tmp):
         app.processEvents()
         flujo.CONFIG = config
         interfaz_qt.QMessageBox.critical = critico
+        interfaz_qt.QMessageBox.warning = aviso
         interfaz_qt.Ventana._buscar_actualizacion = buscar
         for n, clase in originales.items():
             setattr(interfaz_qt, n, clase)
@@ -280,6 +298,21 @@ def main():
         panel.ocupar(False)
         ok(panel.btn_act.isEnabled(), "y se habilita al terminar")
         panel.close()
+
+        def sin_red(_url):
+            raise urllib.error.URLError("getaddrinfo failed")
+
+        abrir, fuentes._abrir, mensajes = fuentes._abrir, sin_red, []
+        try:
+            hilo = interfaz_qt.TrabajadorPublicada("renamu_transparencia", tmp)
+            hilo.fallo.connect(mensajes.append)
+            hilo.run()
+        finally:
+            fuentes._abrir = abrir
+        ok(len(mensajes) == 1 and "raw.githubusercontent.com" in mensajes[0]
+           and "renamu_indice_transparencia.parquet" in mensajes[0]
+           and "MEF" not in mensajes[0],
+           "sin red, el error nombra el archivo y GitHub, no el MEF")
 
         probar_ventana(app, tmp)
         gc.collect()

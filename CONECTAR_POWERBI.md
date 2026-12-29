@@ -48,7 +48,7 @@ El procedimiento, por cada una:
 
 ## 2. Limpiar el modelo
 
-De las **48 tablas, solo 15 alimentan algún gráfico**. Las otras 33 no las
+De las **48 tablas, solo 16 alimentan algún gráfico**. Las otras 32 no las
 referencia ningún visual.
 
 ### ⚠ Antes de borrar
@@ -64,7 +64,21 @@ Hay seis medidas de gastos y cinco de ingresos en juego, algunas con nombres
 que sugieren que leen de estas tablas —`ratio inversion infraestructura
 economica` suena a la tabla `RATIO INVERSIÓN...`—.
 
-### Las 15 que SÍ se usan — no tocar
+### Las 16 que SÍ se usan — no tocar
+
+Los usos son los de la medición original. Tres cambiaron de nombre en el
+informe actual:
+
+- `CUI_Coincidentes` es hoy «CUI de proyectos con canon y gasto»: se calcula
+  dentro de Power BI, como INTERSECT de `Gastos MEF[PRODUCTO_PROYECTO]` y
+  `Proyectos con canon gasifero[CUI]`. No lee ningún parquet, y por eso la app
+  ya no genera `CUI_Coincidentes.parquet`.
+- `Tabla_PROYECTOS INTERSECTADOS` es hoy «Proyectos de la cartera con gasto»:
+  también se calcula dentro del informe, desde `Gastos MEF` y `Cartera de
+  proyectos de inversion`.
+- `Proyectos_Todos (CON CONTEO EJECUTADO` es hoy «Proyectos con canon
+  gasifero», y la alimenta `proyectos_canon.parquet`. La medición original la
+  daba por huérfana.
 
 | Tabla | Usos |
 |---|---|
@@ -75,16 +89,17 @@ economica` suena a la tabla `RATIO INVERSIÓN...`—.
 | `base_unificada_completa PERCAPITA` | 10 |
 | `Dim_provincia` | 6 |
 | `Dim_distrito` | 6 |
-| `CUI_Coincidentes` | 6 |
+| `CUI_Coincidentes` (calculada en el informe) | 6 |
 | `ultimo empleo formal` | 6 |
-| `Tabla_PROYECTOS INTERSECTADOS` | 4 |
+| `Tabla_PROYECTOS INTERSECTADOS` (calculada en el informe) | 4 |
 | `ultimos proyectos` | 3 |
 | `panel gasto municipal  F1` | 1 |
 | `Poblacion_INEI_2007_2026_ORDENADO xlsx - Sheet1 (2)` | 1 |
 | `canon percapita ultimo` | 1 |
 | `empleo_panel_cusco_2007_2025 xlsx - Sheet1` | 1 |
+| `Proyectos_Todos (CON CONTEO EJECUTADO` | sin medir |
 
-### Las 33 huérfanas
+### Las 32 huérfanas
 
 `BASURA` son residuos evidentes de pruebas. `REVISAR` son las que parecen
 trabajo real que quedó desconectado: antes de borrarlas conviene preguntar si
@@ -101,7 +116,6 @@ se abandonaron o si se pensaban reconectar.
 | `FICHA TECNICA DE INDICADORES - Hoja 1` | BASURA  |
 | `LEON CON LUCES XDDD` | BASURA  |
 | `Proyectos_Todos` | REVISAR |
-| `Proyectos_Todos (CON CONTEO EJECUTADO` | REVISAR |
 | `RATIO INVERSIÓN EN INFRAESTRUCTURA PRODUCTIVA ENTRE CANON EJECUTADO1 xlsx - Hoja` | REVISAR |
 | `Resumen Ejecución Promedio` | REVISAR |
 | `SOLO PORCENTAJES PARA GRAFICO GINI` | REVISAR |

@@ -14,7 +14,7 @@ Sirve para dos cosas:
 Un archivo que no coincide nunca llega a la carpeta: se escribe en un
 temporal, se mide, y solo si coincide se renombra al nombre final.
 """
-import hashlib, os, urllib.request
+import hashlib, http.client, os, urllib.parse, urllib.request
 
 import version
 from cancelar import revisar
@@ -32,6 +32,19 @@ def _abrir(url):
     """Abre la URL. Las pruebas lo reemplazan: nunca salen a la red."""
     req = urllib.request.Request(url, headers={"User-Agent": AGENTE})
     return urllib.request.urlopen(req, timeout=ESPERA)
+
+
+def _trozos(url, nombre):
+    """Los bytes de `url`. Si falla la red, dice que archivo y que servidor."""
+    try:
+        with _abrir(url) as r:
+            yield from iter(lambda: r.read(TROZO), b"")
+    except (OSError, http.client.HTTPException) as e:
+        servidor = urllib.parse.urlsplit(url).hostname
+        raise RuntimeError(
+            f"{nombre}: no se pudo descargar de {servidor} ({e}). Revisa la "
+            f"conexión a internet. Si desde otra red sí funciona, hay que "
+            f"pedir que habiliten {servidor} por el puerto 443.") from e
 
 
 def huella(ruta):
@@ -55,8 +68,8 @@ def bajar(url, destino, sha256, avisar=print, cancelado=None):
     tmp = destino + ".parcial"
     h = hashlib.sha256()
     try:
-        with _abrir(url) as r, open(tmp, "wb") as f:
-            for trozo in iter(lambda: r.read(TROZO), b""):
+        with open(tmp, "wb") as f:
+            for trozo in _trozos(url, os.path.basename(destino)):
                 revisar(cancelado)
                 h.update(trozo)
                 f.write(trozo)

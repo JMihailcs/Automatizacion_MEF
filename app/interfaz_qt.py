@@ -292,8 +292,7 @@ class TrabajadorPublicada(QThread):
         except Cancelado:
             self.fallo.emit("Cancelado.")
         except Exception as e:
-            self.fallo.emit(descargar.explicar(e)
-                            if not isinstance(e, RuntimeError) else str(e))
+            self.fallo.emit(str(e))
 
 
 class Descargador(QThread):
@@ -1189,11 +1188,20 @@ class Ventana(QWidget):
         if "hechas" in r:                     # vino de las tablas derivadas
             self.m_pri.poner(tema.miles(r["filas"]))
             self.m_filas.poner(str(len(r["hechas"])))
-            self.lbl_estado.setText("LISTO")
-            self.lbl_estado.setStyleSheet(f"color:{tema.OK};")
-            self.pie_res.setText(
-                f"{len(r['hechas'])} TABLA(S) · {tema.miles(r['filas'])} FILAS")
-            self.pie_res.setStyleSheet(f"color:{tema.TINTA};")
+            pie = f"{len(r['hechas'])} TABLA(S) · {tema.miles(r['filas'])} FILAS"
+            omitidas = r["omitidas"]
+            if omitidas:
+                pie += " · OMITIDAS: " + ", ".join(n for n, _ in omitidas)
+            self.lbl_estado.setText("INCOMPLETO" if omitidas else "LISTO")
+            self.lbl_estado.setStyleSheet(
+                f"color:{tema.AVISO if omitidas else tema.OK};")
+            self.pie_res.setText(pie)
+            self.pie_res.setStyleSheet(
+                f"color:{tema.AVISO if omitidas else tema.TINTA};")
+            if omitidas:
+                QMessageBox.warning(
+                    self, "Algunas tablas no se actualizaron",
+                    "\n\n".join(f"{n}: {motivo}" for n, motivo in omitidas))
             return
         self.m_pia.poner(tema.miles(r["pia"]))
         self.m_pim.poner(tema.miles(r["pim_vigente"]))
@@ -1253,7 +1261,7 @@ class Ventana(QWidget):
         self.stepper.fallar()
         self.lbl_estado.setText("FALLÓ")
         self.lbl_estado.setStyleSheet(f"color:{tema.ERROR};")
-        self.pie_res.setText("NO SE TOCÓ EL PARQUET ANTERIOR")
+        self.pie_res.setText("NO SE COMPLETÓ — LO TERMINADO ANTES DEL FALLO SÍ QUEDÓ ACTUALIZADO")
         self.pie_res.setStyleSheet(f"color:{tema.ERROR};")
         self.escribir("\n" + msg)
         if not self.log.isVisible():

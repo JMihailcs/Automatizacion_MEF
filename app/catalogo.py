@@ -84,6 +84,18 @@ def presente(d, carpeta):
     return poblacion.vigente(r)
 
 
+def contar_filas(d, carpeta):
+    """Las filas del parquet que hay en la carpeta; None si no se puede leer."""
+    r = ruta(d, carpeta)
+    if not r or not os.path.exists(r):
+        return None
+    try:
+        import pyarrow.parquet as pq
+        return pq.read_metadata(r).num_rows
+    except Exception:
+        return None
+
+
 def accion(d, carpeta):
     """DESCARGAR, ACTUALIZAR o None (sin boton), segun la carpeta elegida."""
     if not d.obtener:

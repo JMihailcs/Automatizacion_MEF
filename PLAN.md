@@ -1201,7 +1201,7 @@ Cinco tablas, todas con derivación verificada contra las del tablero:
 | `Dim_anio` | 26 | 18 de 20 (faltan 2007-2008, §17) |
 | `Dim_provincia` | 19 | **13 de 13, conjuntos idénticos** |
 | `Dim_distrito` | 16 | **116 de 116, idénticos** |
-| `CUI_Coincidentes` | 8 | **17 895, idénticos** |
+| `CUI_Coincidentes` | 0 (eran 8) | **17 895, idénticos** |
 | `ultimos proyectos` | 3 | **`MONTO_TOTAL` coincide en 56 550 de 56 550 claves** |
 
 `ultimos proyectos` además **agrega 3 588 filas que la original no tiene, y
@@ -1211,6 +1211,12 @@ canon.
 
 `CUI_Coincidentes` resultó ser la intersección de los CUI del gasto con los
 del Banco de Inversiones: 17 895 de los 25 963 que tiene el gasto.
+
+> **Actualización (§35).** El informe actual ya no carga
+> `CUI_Coincidentes.parquet`: esa tabla es ahora «CUI de proyectos con canon y
+> gasto», calculada dentro de Power BI como INTERSECT de `Gastos
+> MEF[PRODUCTO_PROYECTO]` y `Proyectos con canon gasifero[CUI]`. La app dejó de
+> generarla.
 
 ### 18.3 Cómo se comporta
 
@@ -2362,7 +2368,10 @@ solo en PDF (Boletín Especial N° 18) y no se halló un archivo oficial para
 (`datos/publicados/poblacion_inei_2007_2017.parquet`: provincias y distritos
 de Cusco, ubigeo, nombres, año y población) y la app lo baja con su huella,
 como segunda entrada de `poblacion.FUENTES`. Si falta uno de los dos tramos,
-o un año, la tabla no se escribe. Sale de la copia del Observatorio:
+o un año, la tabla no se escribe: corriendo todas las derivadas se omiten ella
+y el canon per cápita, con el motivo, y las demás se terminan; si se pidió una
+de esas dos, la corrida falla. En los dos casos el archivo anterior queda como
+estaba. Sale de la copia del Observatorio:
 
 - 2007-2015 coincide con el Boletín N° 18: los 1 089 valores de sus 13
   provincias y 108 distritos se compararon con el texto del PDF, fila por

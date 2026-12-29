@@ -471,7 +471,7 @@ class PanelDatos(QWidget):
         for k, b in self.filas.items():
             b.setChecked(k == clave)
         ruta = self._ruta(d)
-        self.ficha.poner(d, self._contar(ruta), ruta)
+        self.ficha.poner(d, catalogo.contar_filas(d, self.carpeta_fn()), ruta)
         self.desp.verticalScrollBar().setValue(0)
 
         self.btn_fuente.setVisible(bool(d.url))
@@ -509,16 +509,6 @@ class PanelDatos(QWidget):
 
     def _ruta(self, d):
         return catalogo.ruta(d, self.carpeta_fn())
-
-    @staticmethod
-    def _contar(ruta):
-        if not ruta or not os.path.exists(ruta):
-            return None
-        try:
-            import pyarrow.parquet as pq
-            return pq.ParquetFile(ruta).metadata.num_rows
-        except Exception:
-            return None
 
     def _abrir_fuente(self):
         d = self.ficha.dato

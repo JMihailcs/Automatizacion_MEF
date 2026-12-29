@@ -55,15 +55,14 @@ def _ficha(d, filas=None):
     return L
 
 
-def escribir(carpeta, generadas=None, avisar=print):
+def escribir(carpeta, avisar=print):
     """DICCIONARIO.md en la carpeta de salida.
 
-    `generadas`: {nombre de archivo o clave: filas} de lo que se acaba de
-    producir. Lo que no se genero igual se documenta: tambien sirve saber que
-    existe y por que falta.
+    Las filas de cada tabla salen del parquet que hay en la carpeta, sin
+    importar que corrida lo dejo. Lo que falta igual se documenta: tambien
+    sirve saber que existe.
     """
     avisar = avisar or (lambda *_: None)
-    generadas = generadas or {}
     hoy = datetime.date.today().isoformat()
 
     L = [
@@ -117,7 +116,7 @@ def escribir(carpeta, generadas=None, avisar=print):
             continue
         L += [f"# {catalogo.TEMAS[tema]}", ""]
         for d in datos:
-            L += _ficha(d, generadas.get(d.archivo) or generadas.get(d.clave))
+            L += _ficha(d, catalogo.contar_filas(d, carpeta))
         L.append("---")
         L.append("")
 

@@ -191,7 +191,8 @@ TODOS = [
              "Descarga, una vez, el tramo 2007-2017 del repositorio del "
              "proyecto y el cuadro 2018-2026 del INEI de gob.pe; comprueba la "
              "huella de cada uno y se queda con los distritos de Cusco. Si "
-             "falta un tramo, no escribe nada."),
+             "falta un tramo, no la escribe: si corrías todas las tablas, omite "
+             "esta y el canon per cápita, dice por qué y termina las demás."),
             ("9 · CANON PER CÁPITA",
              "El canon gasífero que recibió cada municipalidad, entre su "
              "población."),
