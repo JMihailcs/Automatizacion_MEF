@@ -113,9 +113,24 @@ def probar_ventana(app, tmp):
         ok(v.lbl_estado.text() == "LISTO" and not avisos,
            "sin omitidas, termina en LISTO y sin avisos")
 
+        intacto = "NO SE TOCÓ EL PARQUET ANTERIOR"
+        v._cambiar_conjunto(interfaz_qt.CLAVE_DERIVADAS)
+        antes = len(hilos)
+        v.arrancar()
+        ok(len(hilos) == antes and v.pie_res.text() == intacto,
+           "si falta generar el gasto, dice que no se toco nada")
+
         with open(flujo.ruta_parquet("gasto", v.cfg), "wb") as f:
             f.write(b"x")
-        v._cambiar_conjunto(interfaz_qt.CLAVE_DERIVADAS)
+        for terminadas in (0, 1):
+            v.arrancar()
+            for paso in range(1, terminadas + 1):
+                hilos[-1].paso.emit(paso, "hecho", "1 filas")
+            hilos[-1].paso.emit(terminadas + 1, "curso", "x")
+            terminar(app, hilos[-1], "fallo", "x")
+            ok((v.pie_res.text() == intacto) == (terminadas == 0),
+               f"derivadas que fallan con {terminadas} tabla(s) terminada(s): "
+               f"el pie dice la verdad")
         v.arrancar()
         terminar(app, hilos[-1], "listo", {
             "hechas": [("Dim_anio", 1)], "filas": 1,
@@ -126,6 +141,12 @@ def probar_ventana(app, tmp):
            "con omitidas no dice LISTO: nombra la tabla y el motivo")
 
         v._cambiar_conjunto("ingreso")
+        v.arrancar()
+        hilos[-1].paso.emit(1, "hecho", "x")
+        hilos[-1].paso.emit(2, "curso", "x")
+        terminar(app, hilos[-1], "fallo", "x")
+        ok(v.pie_res.text() == intacto,
+           "ingreso que falla a mitad: el parquet anterior no se toco")
         for senal, args in (("fallo", ("x",)), ("cancelado", ())):
             v.arrancar()
             ocupado = not boton.isEnabled()

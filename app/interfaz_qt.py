@@ -1261,7 +1261,12 @@ class Ventana(QWidget):
         self.stepper.fallar()
         self.lbl_estado.setText("FALLÓ")
         self.lbl_estado.setStyleSheet(f"color:{tema.ERROR};")
-        self.pie_res.setText("NO SE COMPLETÓ — LO TERMINADO ANTES DEL FALLO SÍ QUEDÓ ACTUALIZADO")
+        if self.conjunto is None and "hecho" in self.stepper.estados:
+            pie = ("NO SE COMPLETÓ — LO TERMINADO ANTES DEL FALLO SÍ QUEDÓ "
+                   "ACTUALIZADO")
+        else:
+            pie = "NO SE TOCÓ EL PARQUET ANTERIOR"
+        self.pie_res.setText(pie)
         self.pie_res.setStyleSheet(f"color:{tema.ERROR};")
         self.escribir("\n" + msg)
         if not self.log.isVisible():
