@@ -173,12 +173,22 @@ ADVERTENCIA_RENAMU = (
     "valor. Úselo solo como referencia.")
 
 POBLACION_2007_2017 = (
-    "Por ahora empieza en 2018. El tramo 2007-2017 no tiene todavía una "
-    "fuente oficial descargable aprobada: el INEI publica 2007-2015 solo en "
-    "PDF (Boletín Especial N° 18) y no se halló un archivo oficial para 2016 "
-    "y 2017. Cuando se agregue, 2016 y 2017 serán ESTIMACIONES, no cifras "
-    "publicadas por el INEI: la copia anterior del Observatorio ponía en 2016 "
-    "el promedio de 2015 y 2017.")
+    "2007-2017 no tiene un archivo oficial descargable: la app lo baja del "
+    "repositorio del proyecto en GitHub, con su huella (SHA-256), y sale de "
+    "la copia anterior del Observatorio. 2007-2015 coincide con el Boletín "
+    "Especial N° 18 del INEI (PDF: proyectos.inei.gob.pe/web/biblioineipub/"
+    "bancopub/est/lib0842/libro.pdf): se compararon con el PDF, fila por "
+    "fila, los 1 089 valores de sus 13 provincias y 108 distritos.")
+
+POBLACION_2016 = (
+    "2016 es el promedio de 2015 y 2017: una ESTIMACIÓN, no una cifra del "
+    "INEI. En la copia, donde el promedio terminaba en ,5 se había perdido el "
+    "punto decimal (55 distritos y 6 provincias valían 10 veces más); esas "
+    "celdas se corrigieron una por una.")
+
+POBLACION_2017 = (
+    "2017 viene de la copia del Observatorio; no se localizó su fuente "
+    "oficial.")
 
 
 TODOS = [
@@ -276,7 +286,7 @@ TODOS = [
                 "cruzando por UBIGEO.",
          obtener=POR_CALCULO,
          unidad="un distrito y un año",
-         periodo="2009 – año en curso; per cápita desde 2018",
+         periodo="2009 – año en curso",
          actualiza=AUTOMATICA, tema=PRESUPUESTO_CANON,
          archivo="canon_per_capita.parquet",
          sirve_para=[
@@ -290,8 +300,8 @@ TODOS = [
              ("PROVINCIA · DISTRITO", "texto", "nombre que usa el MEF"),
              ("MONTO_CANON", "soles", "canon gasífero recaudado por la "
                                       "municipalidad ese año"),
-             ("POBLACION", "personas", "población proyectada del INEI; vacía "
-                                       "si no hay dato de ese año"),
+             ("POBLACION", "personas", "la de «Población por distrito»; "
+                                       "vacía si no hay dato de ese año"),
              ("CANON_PER_CAPITA", "soles", "MONTO_CANON entre POBLACION"),
          ],
          cuidado=[
@@ -302,8 +312,10 @@ TODOS = [
              "No entran los SALDOS DE BALANCE: son plata de años anteriores "
              "que se vuelve a registrar como ingreso, y contarlos sumaría dos "
              "veces el mismo canon.",
-             "Antes de 2018 la población está vacía y el per cápita también: "
-             "el monto sí está. Ver la ficha de población.",
+             "Usa la población de su ficha: 2016 es una estimación (promedio "
+             "de 2015 y 2017) y 2017 sale de la copia del Observatorio. Donde "
+             "la población está vacía (Inkawasi y Villa Virgen en 2015) el per "
+             "cápita también: el monto sí está.",
              "Un distrito sin ninguna fila de canon gasífero ese año no "
              "aparece: no está en cero, falta.",
              "Valores de control para 2025, en soles por persona: Cusco 286, "
@@ -459,16 +471,21 @@ TODOS = [
     # -------------------------------------------------------------- poblacion
     Dato("poblacion_distrital", "INEI · Población por distrito",
          "Población proyectada de cada distrito de Cusco, año por año.",
-         fuente="INEI · Perú: Población total proyectada al 30 de junio de "
-                "cada año, según departamento, provincia y distrito, 2018-2026",
+         fuente="2018-2026: INEI · Perú: Población total proyectada al 30 de "
+                "junio de cada año, según departamento, provincia y distrito, "
+                "2018-2026. 2007-2017: tabla publicada en el repositorio del "
+                "proyecto (ver «Cuidado»)",
          url="https://www.gob.pe/institucion/inei/informes-publicaciones/6894980",
-         metodo="Se descarga el cuadro del INEI de gob.pe, se comprueba su "
-                "huella (SHA-256) y se quedan las filas de distrito de Cusco. "
-                "La provincia sale de las filas de provincia del mismo "
-                "cuadro, y los nombres se escriben como los escribe el MEF.",
+         metodo="Se descargan dos archivos y se comprueba la huella (SHA-256) "
+                "de cada uno: 2007-2017 del repositorio del proyecto y "
+                "2018-2026 del cuadro del INEI en gob.pe. Se quedan las filas "
+                "de distrito de Cusco; la provincia sale de las filas de "
+                "provincia del mismo archivo, y los nombres se escriben como "
+                "los escribe el MEF. Si falta uno de los dos, o un año, no se "
+                "escribe la tabla.",
          obtener=POR_CALCULO,
          unidad="un distrito y un año",
-         periodo="2018 – 2026",
+         periodo="2007 – 2026",
          actualiza=FIJA, tema=POBLACION,
          archivo="poblacion_distrital.parquet",
          sirve_para=[
@@ -479,15 +496,23 @@ TODOS = [
              ("ANIO", "entero", "año de la proyección (30 de junio)"),
              ("UBIGEO", "texto", "`8` + provincia (2) + distrito (2)"),
              ("PROVINCIA · DISTRITO", "texto", "nombre que usa el MEF"),
-             ("POBLACION", "personas", "población proyectada; vacía si el "
-                                       "distrito todavía no existía"),
-             ("FUENTE", "texto", "de qué publicación del INEI sale la fila"),
+             ("POBLACION", "personas", "población al 30 de junio; vacía si el "
+                                       "distrito todavía no figuraba"),
+             ("FUENTE", "texto", "de dónde sale la fila: `inei_boletin_18` "
+                                 "(2007-2015), `estimacion_promedio_2015_2017` "
+                                 "(2016), `copia_observatorio` (2017) o "
+                                 "`inei_2018_2026`"),
          ],
          cuidado=[
              POBLACION_2007_2017,
-             "Son PROYECCIONES del INEI, no conteos de censo.",
+             POBLACION_2016,
+             POBLACION_2017,
+             "Son estimaciones y PROYECCIONES del INEI, no conteos de censo.",
+             "Inkawasi, Villa Virgen, Villa Kintiarina y Megantoni no figuran "
+             "en el Boletín N° 18: de 2007 a 2015 su población está vacía, y "
+             "su 2016 es la mitad de 2017, porque el promedio se hizo con 0.",
              "Kumpirushiato, Cielo Punco, Manitea y Unión Asháninka se "
-             "crearon en 2021: de 2018 a 2020 su población está vacía, no en "
+             "crearon en 2021: de 2007 a 2020 su población está vacía, no en "
              "cero.",
              "El INEI escribe distinto seis nombres (QUISPICANCHI, LA "
              "CONVENCIÓN, KOSÑIPATA, QUIÑOTA, KIMBIRI, UNIÓN ASHÁNINKA). Acá "

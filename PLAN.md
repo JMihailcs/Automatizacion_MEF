@@ -2348,15 +2348,26 @@ sale de ese cuadro, verificado por SHA-256, cruzado por ubigeo y con los
 nombres del MEF (los seis que el INEI escribe distinto coinciden con
 `Dim_distrito` y `Dim_provincia` después de normalizar).
 
-2007-2017 queda **pendiente de decisión**: el INEI publica 2007-2015 solo en
-PDF (Boletín Especial N° 18, que coincide con la copia: 1 247 503 en 2007) y
-no se halló un archivo oficial para 2016 y 2017. Agregar ese tramo es una
-entrada más en `poblacion.FUENTES`.
+2007-2017 no tiene un archivo oficial descargable: el INEI publica 2007-2015
+solo en PDF (Boletín Especial N° 18) y no se halló un archivo oficial para
+2016 y 2017. Con aprobación, ese tramo se publicó en el repositorio
+(`datos/publicados/poblacion_inei_2007_2017.parquet`: provincias y distritos
+de Cusco, ubigeo, nombres, año y población) y la app lo baja con su huella,
+como segunda entrada de `poblacion.FUENTES`. Si falta uno de los dos tramos,
+o un año, la tabla no se escribe. Sale de la copia del Observatorio:
 
-En la copia, el 2016 es el promedio de 2015 y 2017, y donde terminaba en ,5
-perdió el punto: 55 distritos y 6 provincias valen 10 veces lo debido.
-`poblacion.corregir_2016` lo arregla celda por celda con esa evidencia, nunca
-dividiendo en bloque.
+- 2007-2015 coincide con el Boletín N° 18: los 1 089 valores de sus 13
+  provincias y 108 distritos se compararon con el texto del PDF, fila por
+  fila. Los 8 distritos que el boletín no trae figuran vacíos.
+- 2016 es el promedio de 2015 y 2017: una estimación, no una cifra del INEI.
+  Donde el promedio terminaba en ,5 la copia perdió el punto: 55 distritos y
+  6 provincias valían 10 veces lo debido. `poblacion.corregir_2016` lo
+  arregló celda por celda con esa evidencia (solo donde 2016 = 10 × promedio
+  y el promedio termina en ,5), nunca dividiendo en bloque.
+- 2017 viene de la copia; no se localizó su fuente oficial.
+
+Con los dos tramos, el canon per cápita cubre desde 2009 y los valores de
+2025 no cambian.
 
 ### 35.2 Canon per cápita, solo municipal y sin saldos
 
@@ -2376,9 +2387,10 @@ TIPOS_RECURSO igual en todas, MONTO_TOTAL igual al céntimo en 54 625
 2013 (63), lo que es consistente con meses que el MEF revisó después. Los 4 285 nombres distintos son
 caracteres mal codificados en la copia.
 
-### 35.4 Las dos tablas sin fuente pública
+### 35.4 Las tablas sin fuente pública descargable
 
-«Empleo formal e informal por distrito» y el índice RENAMU de transparencia
-son agregados por distrito y año, sin datos de personas. Son las únicas
-tablas de datos aprobadas para el repositorio (`datos/publicados/`); la app
-las baja de ahí y rechaza un archivo cuya huella no sea la revisada.
+«Empleo formal e informal por distrito», el índice RENAMU de transparencia y
+la población 2007-2017 (§35.1) son agregados por distrito (y provincia) y
+año, sin datos de personas. Son las únicas tres tablas de datos aprobadas
+para el repositorio (`datos/publicados/`); la app las baja de ahí y rechaza
+un archivo cuya huella no sea la revisada.

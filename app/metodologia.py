@@ -166,8 +166,8 @@ TODOS = [
         "derivadas", "Tablas derivadas",
         "No descarga nada del MEF: recalcula las tablas de apoyo a partir de "
         "los dos parquet ya generados. Lo único que sale a la red son las "
-        "consultas al Banco de Inversiones y, la primera vez, el cuadro de "
-        "población del INEI.",
+        "consultas al Banco de Inversiones y, la primera vez, los dos "
+        "archivos de población.",
         pasos=[
             ("1 · BANCO DE INVERSIONES",
              "Consulta la ficha de cada proyecto en la consulta pública del "
@@ -188,8 +188,10 @@ TODOS = [
             ("7 · PRESUPUESTO MUNICIPAL",
              "El presupuesto completo de cada municipalidad, todos los rubros."),
             ("8 · POBLACIÓN",
-             "Descarga el cuadro de población del INEI de gob.pe (una vez), "
-             "comprueba su huella y se queda con los distritos de Cusco."),
+             "Descarga, una vez, el tramo 2007-2017 del repositorio del "
+             "proyecto y el cuadro 2018-2026 del INEI de gob.pe; comprueba la "
+             "huella de cada uno y se queda con los distritos de Cusco. Si "
+             "falta un tramo, no escribe nada."),
             ("9 · CANON PER CÁPITA",
              "El canon gasífero que recibió cada municipalidad, entre su "
              "población."),
@@ -242,8 +244,11 @@ TODOS = [
              "El INEI y el MEF escriben distinto seis nombres, y un archivo "
              "que nadie revisó no debería entrar en silencio.",
              "El cuadro 2018-2026 de gob.pe coincide con la copia anterior "
-             "del Observatorio en todas las celdas de Cusco. Si el INEI lo "
-             "cambia, la huella no coincide y la app no lo usa."),
+             "del Observatorio en todas las celdas de Cusco. 2007-2017 no "
+             "tiene archivo oficial descargable: 2007-2015 coincide con el "
+             "Boletín Especial N° 18 del INEI, 2016 es un promedio "
+             "(estimación) y 2017 viene de la copia. Si un archivo cambia, "
+             "la huella no coincide y la app no lo usa."),
             ("Los ubigeos se rellenan con ceros",
              "`8` + provincia (2 dígitos) + distrito (2 dígitos).",
              "Concatenar sin rellenar da `'811'` en vez de `'80101'`, no "
@@ -257,7 +262,8 @@ TODOS = [
             ("proyectos_canon.parquet", "canon gasífero municipal por "
                                         "proyecto, distrito y año"),
             ("panel_municipal.parquet", "el presupuesto municipal completo"),
-            ("poblacion_distrital.parquet", "población del INEI, 2018-2026"),
+            ("poblacion_distrital.parquet", "población por distrito, "
+                                            "2007-2026"),
             ("canon_per_capita.parquet", "canon municipal por habitante"),
             ("DICCIONARIO.md", "qué es cada tabla y cada campo, para quien "
                                "use estos datos sin abrir el tablero"),

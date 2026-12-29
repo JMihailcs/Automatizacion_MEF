@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Descargas con huella, la poblacion del INEI y la correccion de 2016.
+"""Descargas con huella, la poblacion 2007-2026 y la correccion de 2016.
 
 Ninguna prueba sale a la red: `fuentes._abrir` se reemplaza por uno que
 devuelve bytes armados aca.
@@ -9,8 +9,8 @@ import hashlib, io, os, shutil, sys, tempfile, zipfile
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "app"))
 
-import pyarrow.parquet as pq
-import fuentes, poblacion
+import pyarrow as pa, pyarrow.parquet as pq
+import derivadas, fuentes, poblacion
 
 fallos = []
 
@@ -31,6 +31,18 @@ class Red:
     def __call__(self, url):
         self.llamadas.append(url)
         return io.BytesIO(self.contenido)
+
+
+class RedPorUrl:
+    """Como Red, pero cada URL tiene su propio contenido."""
+
+    def __init__(self, por_url):
+        self.por_url = por_url
+        self.llamadas = []
+
+    def __call__(self, url):
+        self.llamadas.append(url)
+        return io.BytesIO(self.por_url[url])
 
 
 def sha(b):
@@ -65,6 +77,19 @@ def xlsx_falso(filas):
 
 
 ANIOS = list(range(2018, 2027))
+
+# Poblacion REAL de 2025 de los cuatro distritos de control (cuadro del INEI),
+# repetida en todos los años del tramo 2018-2026.
+CUADRO_CONTROL = [
+    [None, None] + [str(a) for a in ANIOS],
+    ["080100", "CUSCO"] + ["9"] * 9,
+    ["080101", "CUSCO"] + ["119732"] * 9,
+    ["080108", "WANCHAQ"] + ["61650"] * 9,
+    ["080400", "CALCA"] + ["9"] * 9,
+    ["080401", "CALCA"] + ["24188"] * 9,
+    ["080900", "LA CONVENCIÓN"] + ["9"] * 9,
+    ["080901", "SANTA ANA"] + ["28908"] * 9,
+]
 CUADRO = [
     ["CUADRO N° 01"],
     ["UBIGEO", "Departamento, provincia y distrito", "Población proyectada  1/"],
@@ -120,9 +145,10 @@ def main():
 
         # --- las tablas del repositorio ------------------------------------
         pub = os.path.join(RAIZ, "datos", "publicados")
-        ok(sorted(n for n in os.listdir(pub) if n.endswith(".parquet")) ==
-           sorted(p.archivo for p in fuentes.PUBLICADAS.values()),
-           "en el repositorio hay exactamente las dos tablas aprobadas")
+        ok(sorted(os.listdir(pub)) ==
+           sorted(p.archivo for p in fuentes.PUBLICADAS.values())
+           and len(fuentes.PUBLICADAS) == 3,
+           "en el repositorio hay exactamente las tres tablas aprobadas")
         for p in fuentes.PUBLICADAS.values():
             ok(fuentes.huella(os.path.join(RAIZ, p.ruta_repo)) == p.sha256,
                f"{p.archivo}: la huella del codigo es la del archivo publicado")
@@ -200,10 +226,142 @@ def main():
         ok(rechazo and not os.path.exists(os.path.join(tmp, "p2.parquet")),
            "un cuadro del INEI con otra huella no produce tabla")
 
-        ok(len(poblacion.FUENTES) == 1
-           and poblacion.FUENTES[0].anios == tuple(ANIOS)
-           and poblacion.FUENTES[0].url.startswith("https://cdn.www.gob.pe/"),
-           "la unica fuente aprobada hoy es el cuadro 2018-2026 de gob.pe")
+        # --- los dos tramos: 2007-2017 del repositorio, 2018-2026 del INEI --
+        p0717 = fuentes.PUBLICADAS["poblacion_2007_2017"]
+        f0717, f1826 = poblacion.FUENTES
+        ok(len(poblacion.FUENTES) == 2
+           and f0717.anios == tuple(range(2007, 2018))
+           and (f0717.url, f0717.sha256, f0717.archivo)
+           == (p0717.url, p0717.sha256, p0717.archivo)
+           and f1826.anios == tuple(ANIOS)
+           and f1826.url.startswith("https://cdn.www.gob.pe/"),
+           "dos tramos: 2007-2017 del repositorio y 2018-2026 de gob.pe")
+
+        # la tabla publicada: solo totales, Cusco, provincias y distritos
+        pub0717 = pq.read_table(os.path.join(RAIZ, p0717.ruta_repo))
+        ok(pub0717.column_names == ["UBIGEO", "PROVINCIA", "DISTRITO", "ANIO",
+                                    "POBLACION"],
+           "2007-2017 publicada: ubigeo, nombres, año y poblacion, nada mas")
+        pf = pub0717.to_pylist()
+        ok(sorted({r["ANIO"] for r in pf}) == list(range(2007, 2018))
+           and all(r["UBIGEO"].startswith("08") for r in pf),
+           "2007-2017 publicada: solo esos años y solo Cusco")
+        provs = {r["UBIGEO"] for r in pf if r["UBIGEO"].endswith("00")}
+        dists = {r["UBIGEO"] for r in pf if not r["UBIGEO"].endswith("00")}
+        ok(len(provs) == 13 and len(dists) == 116,
+           "2007-2017 publicada: 13 provincias y 116 distritos")
+        pv = {(r["UBIGEO"], r["ANIO"]): r["POBLACION"] for r in pf}
+        x10 = [u for u in provs | dists
+               if pv[(u, 2016)] > 5 * (pv[(u, 2015)] + pv[(u, 2017)]) / 2]
+        ok(x10 == [], "2016: ningun distrito ni provincia queda multiplicado "
+                      "por 10")
+        ok(all(pv[(u, 2016)] == (pv[(u, 2015)] + pv[(u, 2017)]) / 2
+               for u in provs | dists),
+           "2016 es exactamente el promedio de 2015 y 2017 en cada fila")
+        ok(poblacion.corregir_2016(pv)[1] == [],
+           "la correccion de 2016 ya no encuentra nada que corregir")
+        ok(pv[("081101", 2016)] == 13304.5 and pv[("080100", 2016)] % 1 == 0.5,
+           "Paucartambo y la provincia de Cusco: el 2016 con su ,5")
+
+        # armado completo, con la red simulada: 2007-2026 sin huecos
+        bytes0717 = open(os.path.join(RAIZ, p0717.ruta_repo), "rb").read()
+        control = xlsx_falso(CUADRO_CONTROL)
+        f1826_prueba = poblacion.Fuente(
+            "inei_2018_2026", "t", "http://pagina", "http://x/control.xlsx",
+            sha(control), "control.xlsx", ANIOS,
+            lambda r: poblacion.leer_cuadro_inei(r, ANIOS))
+        dos = [f0717, f1826_prueba]
+        red = RedPorUrl({f0717.url: bytes0717, f1826_prueba.url: control})
+        fuentes._abrir = red
+        crudos2 = os.path.join(tmp, "crudos2")
+        pob = os.path.join(tmp, "poblacion_2007_2026.parquet")
+        t = poblacion.construir(pob, crudos2, avisar=None, fuentes_=dos)
+        filas = t.to_pylist()
+        ok(sorted(red.llamadas) == sorted([f0717.url, f1826_prueba.url]),
+           "baja los dos tramos, cada uno con su huella")
+        por = {(f["UBIGEO"], f["ANIO"]): f for f in filas}
+        ok(all((u, a) in por for u in ("80101", "80108", "80401", "80901")
+               for a in range(2007, 2027)),
+           "2007-2026 continuo: cada distrito tiene los 20 años")
+        ok(sorted({f["ANIO"] for f in filas}) == list(range(2007, 2027)),
+           "la tabla va de 2007 a 2026 sin huecos")
+        ok(por[("80101", 2009)]["FUENTE"] == "inei_boletin_18"
+           and por[("80101", 2016)]["FUENTE"] == "estimacion_promedio_2015_2017"
+           and por[("80101", 2017)]["FUENTE"] == "copia_observatorio"
+           and por[("80101", 2025)]["FUENTE"] == "inei_2018_2026",
+           "cada fila dice de donde sale")
+        ok(por[("80918", 2010)]["POBLACION"] is None
+           and por[("80918", 2010)]["DISTRITO"] == "UNION ASHANINKA",
+           "un distrito que no figuraba queda vacio, con el nombre del MEF")
+        ok(por[("81101", 2016)]["POBLACION"] == 13304.5
+           and por[("81101", 2016)]["PROVINCIA"] == "PAUCARTAMBO",
+           "el 2016 corregido llega a la tabla final")
+
+        # el canon per capita con esa poblacion: 2025 igual, y desde 2009
+        reales = [("01", "01", "CUSCO", "CUSCO", 34223082.87),
+                  ("01", "08", "CUSCO", "WANCHAQ", 8015330.08),
+                  ("09", "01", "LA CONVENCION", "SANTA ANA", 48753885.13),
+                  ("04", "01", "CALCA", "CALCA", 16207121.38)]
+        ing_filas = [{"ANO_DOC": anio, "NIVEL_GOBIERNO": "M", "RUBRO": "18",
+                      "TIPO_RECURSO_NOMBRE": "SUB CUENTA - CANON GASIFERO, "
+                                             "REGALIAS",
+                      "GENERICA_NOMBRE": "DONACIONES Y TRANSFERENCIAS",
+                      "PROVINCIA_EJECUTORA": p, "DISTRITO_EJECUTORA": d,
+                      "PROVINCIA_EJECUTORA_NOMBRE": pn,
+                      "DISTRITO_EJECUTORA_NOMBRE": dn, "MONTO_RECAUDADO": m}
+                     for p, d, pn, dn, m in reales for anio in (2009, 2025)]
+        ing = os.path.join(tmp, "ing.parquet")
+        pq.write_table(pa.Table.from_pylist(ing_filas), ing)
+        cpc = derivadas.canon_per_capita(
+            ing, pob, os.path.join(tmp, "cpc.parquet"), avisar=None)
+        cp = {(r["ANIO"], r["DISTRITO"]): r for r in cpc.to_pylist()}
+        for dist, soles in {"CUSCO": 286, "WANCHAQ": 130, "SANTA ANA": 1687,
+                            "CALCA": 670}.items():
+            ok(round(cp[(2025, dist)]["CANON_PER_CAPITA"]) == soles,
+               f"con la poblacion 2007-2026, {dist} 2025 sigue en {soles}")
+        ok(all(cp[(2009, d)]["CANON_PER_CAPITA"] is not None
+               for _, _, _, d, _ in reales)
+           and cp[(2009, "CUSCO")]["POBLACION"] == pv[("080101", 2009)],
+           "2009 ya tiene poblacion y per capita")
+
+        # si falta un tramo, no se escribe nada a medias
+        sin = os.path.join(tmp, "sin.parquet")
+        fuentes._abrir = RedPorUrl({f0717.url: bytes0717 + b"x",
+                                    f1826_prueba.url: control})
+        try:
+            poblacion.construir(sin, os.path.join(tmp, "crudos3"), avisar=None,
+                                fuentes_=dos)
+            rechazo = False
+        except fuentes.HuellaDistinta:
+            rechazo = True
+        ok(rechazo and not os.path.exists(sin),
+           "2007-2017 alterado: se rechaza por la huella y no hay tabla")
+        def caida(url):
+            if url == f1826_prueba.url:
+                raise OSError("sin red")
+            return io.BytesIO(bytes0717)
+        fuentes._abrir = caida
+        try:
+            poblacion.construir(sin, os.path.join(tmp, "crudos4"), avisar=None,
+                                fuentes_=dos)
+            rechazo = False
+        except OSError:
+            rechazo = True
+        ok(rechazo and not os.path.exists(sin),
+           "si 2018-2026 no baja, no queda una tabla solo con 2007-2017")
+        corto = poblacion.Fuente(
+            "corto", "t", "http://pagina", f1826_prueba.url, sha(control),
+            "control.xlsx", range(2017, 2027),
+            lambda r: poblacion.leer_cuadro_inei(r, ANIOS))
+        fuentes._abrir = Red(control)
+        try:
+            poblacion.construir(sin, os.path.join(tmp, "crudos5"), avisar=None,
+                                fuentes_=[corto])
+            rechazo = False
+        except RuntimeError as e:
+            rechazo = "2017" in str(e)
+        ok(rechazo and not os.path.exists(sin),
+           "un tramo al que le falta un año no produce tabla")
 
         # --- la correccion de 2016 -----------------------------------------
         # Paucartambo y Acomayo: el promedio termina en ,5 y quedo x10.

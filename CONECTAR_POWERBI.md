@@ -141,14 +141,14 @@ se abandonaron o si se pensaban reconectar.
 
 ## Lo que queda sin automatizar
 
-Actualizado con §35 de `PLAN.md`. La población del INEI (2018-2026), el canon
-per cápita y los proyectos con canon por distrito ya los descarga o calcula
-CEE Datos; «Empleo formal e informal por distrito» y el índice RENAMU de
-transparencia se descargan del repositorio, porque no tienen fuente pública.
+Actualizado con §35 de `PLAN.md`. La población por distrito (2007-2026), el
+canon per cápita y los proyectos con canon por distrito ya los descarga o
+calcula CEE Datos; «Empleo formal e informal por distrito», el índice RENAMU
+de transparencia y la población 2007-2017 se descargan del repositorio,
+porque no tienen un archivo oficial descargable.
 
 Queda pendiente:
 
 | Tabla | Usos | Qué falta |
 |---|---|---|
 | `ultimo empleo formal` | 6 | conectar la descarga del MTPE |
-| población 2007-2017 | — | una fuente oficial descargable aprobada |

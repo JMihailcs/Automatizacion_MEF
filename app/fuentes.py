@@ -7,8 +7,9 @@ Sirve para dos cosas:
     poblacion del INEI. Se baja de la pagina oficial y se compara su huella
     con la que se reviso a mano. Si el INEI lo reemplaza, la huella cambia y
     la app se NIEGA a usarlo en vez de tragarse un archivo que nadie miro.
-  - las dos tablas que no tienen fuente publica y que se aprobaron para el
-    repositorio (datos/publicados/). Se bajan de GitHub con la misma regla.
+  - las tres tablas que no tienen fuente publica descargable y que se
+    aprobaron para el repositorio (datos/publicados/). Se bajan de GitHub con
+    la misma regla.
 
 Un archivo que no coincide nunca llega a la carpeta: se escribe en un
 temporal, se mide, y solo si coincide se renombra al nombre final.
@@ -100,6 +101,10 @@ PUBLICADAS = {p.clave: p for p in (
     Publicada("renamu_transparencia",
               "datos/publicados/renamu_indice_transparencia.parquet",
               "d951d45165f5362cb16eb12022783586f11523c63786b2087dd7c18562793d10"),
+    # La usa poblacion.py como tramo 2007-2017; no tiene ficha propia.
+    Publicada("poblacion_2007_2017",
+              "datos/publicados/poblacion_inei_2007_2017.parquet",
+              "99b84685f3f318b20f2928d171c3311f753f878b813ede0e3b3580107e000897"),
 )}
 
 

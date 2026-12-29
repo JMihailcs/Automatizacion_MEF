@@ -85,8 +85,18 @@ def main():
        catalogo.POR_CLAVE["renamu_transparencia"].cuidado,
        "la ficha RENAMU lleva la advertencia, palabra por palabra")
     pob = catalogo.POR_CLAVE["poblacion_distrital"]
-    ok(any("2016 y 2017" in c and "ESTIMACIONES" in c for c in pob.cuidado),
-       "la ficha de poblacion marca 2016 y 2017 como estimaciones")
+    ok(catalogo.POBLACION_2016 in pob.cuidado
+       and "ESTIMACIÓN" in catalogo.POBLACION_2016
+       and "promedio de 2015 y 2017" in catalogo.POBLACION_2016,
+       "la ficha de poblacion dice que 2016 es un promedio, una estimacion")
+    ok(catalogo.POBLACION_2017 in pob.cuidado
+       and "no se localizó su fuente oficial" in catalogo.POBLACION_2017,
+       "y que la fuente oficial de 2017 no se localizo")
+    ok(catalogo.POBLACION_2007_2017 in pob.cuidado
+       and "Boletín Especial N° 18" in catalogo.POBLACION_2007_2017
+       and "1 089" in catalogo.POBLACION_2007_2017,
+       "y que 2007-2015 coincide con el Boletin N° 18, con lo comprobado")
+    ok(pob.periodo == "2007 – 2026", "la poblacion cubre 2007-2026")
     pcap = catalogo.POR_CLAVE["proyectos_canon"]
     ok(any("290" in c for c in pcap.cuidado),
        "proyectos con canon documenta las 290 diferencias")
