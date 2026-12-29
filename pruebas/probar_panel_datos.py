@@ -102,9 +102,9 @@ def probar_ventana(app, tmp):
         siguiente = v._siguiente
         v._siguiente = lambda: (habilitado.append(boton.isEnabled()),
                                 siguiente())
-        terminar(app, hilos[0], "listo", {
-            "pia": 0, "pim_vigente": 0, "principal": 0, "filas": 0,
-            "etiqueta_principal": "x", "corte": "x", "parquet": "x"})
+        mef_ok = {"pia": 0, "pim_vigente": 0, "principal": 0, "filas": 0,
+                  "etiqueta_principal": "x", "corte": "x", "parquet": "x"}
+        terminar(app, hilos[0], "listo", mef_ok)
         ok(len(hilos) == 2 and habilitado == [False]
            and not boton.isEnabled(),
            "sigue deshabilitado entre un paso y el siguiente de la cola")
@@ -139,6 +139,22 @@ def probar_ventana(app, tmp):
            and "poblacion_distrital" in v.pie_res.text()
            and avisos == ["poblacion_distrital: no hay red"],
            "con omitidas no dice LISTO: nombra la tabla y el motivo")
+
+        for clave, segundo in (("canon_per_capita", "derivadas"),
+                               ("Dim_anio", "gasto")):
+            with open(os.path.join(salida, clave + ".parquet"), "wb") as f:
+                f.write(b"x")
+            v.datos.elegir(clave)
+            antes = len(hilos)
+            boton.click()
+            terminar(app, hilos[-1], "listo", mef_ok)
+            corrieron = len(hilos) - antes
+            hilos[-1].paso.emit(1, "curso", "x")
+            terminar(app, hilos[-1], "fallo", "x")
+            ok(corrieron == 2 and v.lbl_estado.text() == "FALLÓ"
+               and v.pie_res.text() != intacto,
+               f"{clave}: ingreso ya se reemplazó y falla {segundo}: el pie "
+               f"no dice que no se toco nada")
 
         v._cambiar_conjunto("ingreso")
         v.arrancar()

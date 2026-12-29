@@ -374,6 +374,7 @@ class Ventana(QWidget):
         self.conjunto = conjuntos.POR_DEFECTO
         self.trabajador = None
         self._cola = []          # lo que pidio el boton de DATOS, en orden
+        self._cola_avanzo = False  # ya termino algun paso de esta cola
         self._tablas = None      # None = todas las derivadas
         self._ocupantes = set()  # que tiene ocupado el boton de DATOS
         self.nueva = None
@@ -647,6 +648,7 @@ class Ventana(QWidget):
                     cola.append((c, None))
             cola.append((CLAVE_DERIVADAS, [d.clave]))
         self._cola = cola
+        self._cola_avanzo = False
         self.ir_a("auto")
         self._siguiente()
 
@@ -1181,6 +1183,7 @@ class Ventana(QWidget):
         self.barra.hide()
         self._tablas = None
         # lo que cambio en la carpeta cambia los botones de DATOS
+        self._cola_avanzo = bool(self._cola)
         self._ocupar_datos("automatizacion", bool(self._cola))
         self.datos.refrescar()
         if self._cola:
@@ -1226,6 +1229,7 @@ class Ventana(QWidget):
     def _cancelado(self):
         """Cancelar no es fallar: no se grita, y lo bajado queda para reanudar."""
         self._cola, self._tablas = [], None
+        self._cola_avanzo = False
         self._ocupar_datos("automatizacion", False)
         self._soltar()
         self.barra.hide()
@@ -1261,11 +1265,13 @@ class Ventana(QWidget):
         self.stepper.fallar()
         self.lbl_estado.setText("FALLÓ")
         self.lbl_estado.setStyleSheet(f"color:{tema.ERROR};")
-        if self.conjunto is None and "hecho" in self.stepper.estados:
+        if self._cola_avanzo or (self.conjunto is None
+                                 and "hecho" in self.stepper.estados):
             pie = ("NO SE COMPLETÓ — LO TERMINADO ANTES DEL FALLO SÍ QUEDÓ "
                    "ACTUALIZADO")
         else:
             pie = "NO SE TOCÓ EL PARQUET ANTERIOR"
+        self._cola_avanzo = False
         self.pie_res.setText(pie)
         self.pie_res.setStyleSheet(f"color:{tema.ERROR};")
         self.escribir("\n" + msg)
