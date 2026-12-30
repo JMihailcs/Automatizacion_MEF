@@ -32,12 +32,13 @@ años anteriores vuelta a registrar. Se calcula desde 2009.
 **ACTUALIZAR en Banco de Inversiones vuelve a consultar los proyectos que
 todavía pueden cambiar**, no solo los nuevos.
 
-**El empleo formal e informal todavía no tiene botón propio**: su descarga
-automática llega en una próxima versión.
+**El empleo formal del Ministerio de Trabajo (MTPE) todavía no tiene botón
+propio**: su descarga automática llega en una próxima versión.
 
-**Después de instalar esta versión**, abrí DATOS y presioná DESCARGAR o
-ACTUALIZAR en las tablas que muestren ese botón, antes de refrescar el informe
-de Power BI.
+**Después de instalar esta versión**, abrí DATOS y presioná DESCARGAR en las
+tablas que muestren ese botón, antes de refrescar el informe de Power BI.
+ACTUALIZAR es opcional: puede tardar bastante, así que no hace falta esperarlo
+para refrescar el informe.
 
 ## 1.6.1
 
