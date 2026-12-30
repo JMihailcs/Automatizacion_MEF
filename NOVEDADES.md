@@ -3,6 +3,43 @@
 Lo que cambia en cada versión, en orden. El instalador toma de acá las notas
 que se ven dentro de la app, en ACTUALIZACIONES.
 
+## 1.7.0
+
+**Cada tabla de DATOS tiene su propio botón.** Ya no hace falta traer ningún
+archivo a mano: cada ficha dice DESCARGAR si el archivo no está en la carpeta
+elegida (o si lo que hay no es el revisado), y ACTUALIZAR si la fuente puede
+traer cambios. Las tablas fijas, una vez descargadas, se quedan sin botón. Las
+que se calculan piden solo lo que les falte y arman lo necesario.
+
+**El catálogo se redujo a las 14 tablas que usa el tablero de Power BI.** Se
+dejaron de producir `censo_empleo`, `CUI_Coincidentes` y `panel_distrital`. Si
+ya tenías esos archivos en tu carpeta, la aplicación no los borra: simplemente
+no los vuelve a generar.
+
+**Tabla nueva: `proyectos_canon`**, que reemplaza a la antigua `Proyectos_Todos`
+armada a mano.
+
+**Población corregida.** El valor de 2016 que aparecía multiplicado por 10 en
+varios distritos quedó arreglado, y la serie ahora cubre 2007-2026 en una sola
+tabla. 2016 se estima como el promedio de 2015 y 2017; en los distritos sin
+dato de 2015 esa celda queda vacía en lugar de calcularse con un cero.
+
+**Canon per cápita, solo con plata municipal.** El nuevo `canon_per_capita` ya
+no mezcla el canon gasífero de otros niveles de gobierno (Gobierno Regional,
+Plan COPESCO, universidades) y excluye los SALDOS DE BALANCE, que son plata de
+años anteriores vuelta a registrar. Se calcula desde 2009.
+
+**ACTUALIZAR en Banco de Inversiones vuelve a consultar los proyectos que
+todavía pueden cambiar**, no solo los nuevos.
+
+**El empleo formal del Ministerio de Trabajo (MTPE) todavía no tiene botón
+propio**: su descarga automática llega en una próxima versión.
+
+**Después de instalar esta versión**, abrí DATOS y presioná DESCARGAR en las
+tablas que muestren ese botón, antes de refrescar el informe de Power BI.
+ACTUALIZAR es opcional: puede tardar bastante, así que no hace falta esperarlo
+para refrescar el informe.
+
 ## 1.6.1
 
 **El Banco de Inversiones se descarga mucho más rápido.** Ahora hace hasta 4
