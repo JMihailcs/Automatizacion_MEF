@@ -2493,7 +2493,8 @@ Dos diferencias que no cambian la cuenta:
 
 También se detiene si las filas leídas no son tantas como las líneas del CSV
 (una comilla sin cerrar junta varias filas en una y se pierden sin dar error)
-o si el mes no trae ninguna fila de Cusco.
+o si el mes no trae ninguna fila de Cusco. El CSV rechazado se borra: volver a
+intentar lo baja de nuevo.
 
 ### 36.3 ACTUALIZAR
 

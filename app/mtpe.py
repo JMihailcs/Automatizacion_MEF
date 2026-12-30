@@ -500,7 +500,11 @@ def procesar_mes(item, info, final, avisar=print, progreso=None,
         avisar(f"  {mes}: descargando {tema.miles(info['bytes'] / 1e6)} MB...")
         descargar.bajar(info, ruta_csv, avisar=avisar, progreso=progreso,
                         cancelado=cancelado)
-    tabla, del_pais, malformados = leer_mes(ruta_csv, mes, cancelado)
+    try:
+        tabla, del_pais, malformados = leer_mes(ruta_csv, mes, cancelado)
+    except RuntimeError:
+        _borrar(ruta_csv, ruta_csv + ".meta.json")
+        raise
     _escribir_cache(tabla, cache, huella)
     _borrar(ruta_csv, ruta_csv + ".meta.json")
     avisar(f"  {mes}: {tema.miles(tabla.num_rows)} filas de Cusco de "

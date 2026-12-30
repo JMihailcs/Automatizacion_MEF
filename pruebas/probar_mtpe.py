@@ -377,6 +377,34 @@ def probar_red_y_portal(portal, callar):
                f"republicado {que} durante la corrida: se baja una vez y queda "
                f"con la version nueva")
 
+        # --- un CSV rechazado no se queda en disco -----------------------------
+        def en_crudos():
+            return [f for f in os.listdir(os.path.join(tmp, "crudos"))
+                    if f.startswith("mtpe_")]
+        sano = csv_mes("202007")
+        portal.poner("202007", sano.replace(b"CUSCO", b"Cusco"), "igual")
+        portal.gets = []
+        try:
+            mtpe.obtener(tmp, **callar)
+            ok(False, "CSV rechazado: tenia que fallar")
+        except RuntimeError:
+            ok(portal.gets == ["202007"] and en_crudos() == [],
+               "un CSV rechazado se borra de crudos/, con su registro")
+        portal.poner("202007", sano, "igual")
+        portal.gets = []
+        try:
+            mtpe.obtener(tmp, cancelado=lambda: bool(portal.gets), **callar)
+            ok(False, "detener al bajar: tenia que cortarse")
+        except Cancelado:
+            ok("mtpe_202007.csv" in en_crudos(),
+               "detenida, la descarga queda en disco para reanudar")
+        portal.gets = []
+        r = mtpe.obtener(tmp, **callar)
+        jul = pq.read_table(final, filters=[("MES", "=", "202007")])
+        ok(portal.gets == ["202007"] and r["descargados"] == 1
+           and jul.num_rows == 3,
+           "al reintentar se baja otra vez, aun con el mismo ETag y tamaño")
+
         # --- el archivo final tomado por otro programa -------------------------
         portal.poner("202006", csv_mes("202006"), "tomado")
         antes = huella_archivo(final)
