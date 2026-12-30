@@ -67,6 +67,32 @@ def csv_mes(mes, n_cusco=3, extra="", fecha="20260722"):
     return ("\r\n".join(filas) + "\r\n" + extra).encode("utf-8")
 
 
+def corta(mes, trab, depto):
+    """Un registro de 14 campos, como el de 2024-06: le faltan dos."""
+    campos = fila(mes, trab, "E99", depto, "1500").split(";")
+    del campos[13:15]           # TAMAÑO_EMPRESA y DEPARTAMENTO
+    if depto == "CUSCO":        # que lo diga en otro campo
+        campos[12] = depto
+    return ";".join(campos) + "\r\n"
+
+
+def probar_malformado(tmp):
+    """2024-06: un registro de 14 campos sin CUSCO queda fuera; el resto del
+    mes sale igual que sin el."""
+    limpio = os.path.join(tmp, "limpio.csv")
+    sucio = os.path.join(tmp, "sucio.csv")
+    with open(limpio, "wb") as f:
+        f.write(csv_mes("202406", n_cusco=4))
+    with open(sucio, "wb") as f:
+        f.write(csv_mes("202406", n_cusco=4,
+                        extra=corta("202406", "T9999", "LIMA")))
+    a, pais_a, mal_a = mtpe.leer_mes(limpio, "202406")
+    b, pais_b, mal_b = mtpe.leer_mes(sucio, "202406")
+    ok(mal_a == 0 and mal_b == 1 and pais_a == pais_b == 6,
+       "un registro mal formado sin CUSCO se cuenta y queda fuera")
+    ok(a.equals(b), "y las filas de Cusco salen iguales que sin el")
+
+
 def nombre(mes):
     return (f"Empleo en el sector formal privado - {mes} [Ministerio de "
             f"Trabajo y Promoción del Empleo - MTPE]")
@@ -370,10 +396,22 @@ def main():
                 b"REMUNERACION", b"SUELDO", 1), "e1"),
             buscar="cambió las columnas")
         falla_y_queda(
-            "fila ilegible",
-            lambda: portal.poner("202005", csv_mes(
-                "202005", extra="20260722;T9999;E99;202005;MUJER\r\n"), "e2"),
+            "fila ilegible (no es UTF-8)",
+            lambda: portal.poner("202005", csv_mes("202005") + fila(
+                "202005", "T9999", "E99", "CUSCO", "1").encode()
+                .replace(b"MUJER", b"MUJ\xffER") + b"\r\n", "e2"),
             buscar="no se puede leer", prohibido="T9999")
+        falla_y_queda(
+            "registro mal formado que dice CUSCO",
+            lambda: portal.poner("202005", csv_mes(
+                "202005", extra=corta("202005", "T9999", "CUSCO")), "e2b"),
+            buscar="mal formado", prohibido="T9999")
+        falla_y_queda(
+            "demasiados registros mal formados",
+            lambda: portal.poner("202005", csv_mes(
+                "202005", extra=corta("202005", "T9999", "LIMA")
+                * (mtpe.MALFORMADOS_MAX + 1)), "e2c"),
+            buscar=f"más de {mtpe.MALFORMADOS_MAX}", prohibido="T9999")
         falla_y_queda(
             "fila de otro mes",
             lambda: portal.poner("202005", csv_mes("202005") +
@@ -429,6 +467,7 @@ def main():
            "al terminar no queda ningun CSV temporal")
 
         probar_tabla_previa(portal, callar)
+        probar_malformado(tmp)
 
         # --- la ficha -------------------------------------------------------------
         d = catalogo.POR_CLAVE["mtpe_empleo"]

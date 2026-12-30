@@ -596,6 +596,11 @@ TODOS = [
              "El último año puede estar incompleto: mira hasta qué mes llega "
              "(`MES`) antes de compararlo con un año entero.",
              "Solo llega hasta DEPARTAMENTO. No sirve para mapas por distrito.",
+             "El CSV de 2024-06 trae un registro mal formado: 14 campos en vez "
+             "de 16, sin tamaño de empresa ni departamento. No se puede saber "
+             "si es de Cusco y queda fuera, como en la tabla del equipo. Si un "
+             "mes trae uno que dice CUSCO, o más de 100, la descarga se "
+             "detiene sin escribir nada.",
              "La descarga desde cero es pesada: cada mes son 1,1 a 1,9 GB de "
              "todo el país, 116 GB en total, y a la velocidad medida del "
              "servidor (1,4 a 2,3 MB/s) toma de 14 a 23 horas. El MTPE no "

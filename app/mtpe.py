@@ -65,6 +65,9 @@ COLUMNAS_FUENTE = [
 COLUMNAS = COLUMNAS_FUENTE + ["periodo_mes", "año", "mesnumero"]
 
 BLOQUE = 16 << 20      # bytes del CSV por bloque leido
+# Registros con otro numero de campos que se dejan fuera antes de dar el
+# archivo por dañado (2024-06 trae uno entre 4 millones).
+MALFORMADOS_MAX = 100
 
 
 def destino(carpeta):
@@ -140,15 +143,27 @@ def _misma(a, b):
 
 # ------------------------------------------------------------ leer un mes
 def _cabecera_csv(ruta):
-    with open(ruta, encoding="utf-8-sig", newline="") as f:
-        return f.readline().rstrip("\r\n").split(";")
+    # Solo la primera linea, en binario: en modo texto se decodificaria un
+    # bloque entero, y un byte malo en una fila tumbaria la cabecera.
+    with open(ruta, "rb") as f:
+        linea = f.readline(1 << 16)
+    return (linea.decode("utf-8-sig", errors="replace")
+            .rstrip("\r\n").split(";"))
 
 
 def leer_mes(ruta_csv, mes, cancelado=None):
     """Las filas de Cusco del CSV de un mes, con las columnas del informe.
 
-    Devuelve (tabla, filas_del_pais). Lee por bloques: el CSV entero no pasa
-    nunca por la memoria.
+    Devuelve (tabla, filas_del_pais, malformados). Lee por bloques: el CSV
+    entero no pasa nunca por la memoria.
+
+    Un registro con otro numero de campos (en 2024-06 el MTPE publico uno con
+    14 en vez de 16: le faltan el tamaño de empresa y el departamento) no se
+    puede ubicar en sus columnas. Se deja fuera, como en la tabla del equipo
+    (2024-06 coincide con ella fila por fila asi), si ninguno de sus campos
+    dice CUSCO. Si alguno lo dice, o si son mas de MALFORMADOS_MAX, el archivo
+    no es confiable y no se escribe nada. Su texto nunca se muestra: son
+    datos de personas.
     """
     import pyarrow as pa, pyarrow.csv as pcsv, pyarrow.compute as pc
 
@@ -167,6 +182,26 @@ def leer_mes(ruta_csv, mes, cancelado=None):
     texto = pa.string()
     esquema = pa.schema([(c, texto) for c in COLUMNAS_FUENTE])
     partes, del_pais = [], 0
+    malformados, motivo = [0], []
+
+    def malformado(fila):
+        campos = next(csv.reader([fila.text], delimiter=";"), [])
+        if DEPARTAMENTO in (c.strip() for c in campos):
+            motivo.append(
+                f"El CSV de {mes} tiene un registro mal formado "
+                f"({fila.actual_columns} campos en vez de "
+                f"{fila.expected_columns}) que dice {DEPARTAMENTO}: no se "
+                f"puede ubicar en sus columnas. No se escribe nada.")
+            return "error"
+        malformados[0] += 1
+        if malformados[0] > MALFORMADOS_MAX:
+            motivo.append(
+                f"El CSV de {mes} tiene más de {MALFORMADOS_MAX} registros "
+                f"mal formados. No se escribe nada. Si se repite al volver a "
+                f"intentar, el MTPE publicó un archivo dañado.")
+            return "error"
+        return "skip"
+
     try:
         # El archivo lo abre y lo cierra este `with`: en Windows, un CSV que
         # el lector todavia tiene abierto no se puede borrar despues.
@@ -175,7 +210,8 @@ def leer_mes(ruta_csv, mes, cancelado=None):
                 f,
                 read_options=pcsv.ReadOptions(block_size=BLOQUE,
                                               encoding="utf8"),
-                parse_options=pcsv.ParseOptions(delimiter=";"),
+                parse_options=pcsv.ParseOptions(
+                    delimiter=";", invalid_row_handler=malformado),
                 convert_options=pcsv.ConvertOptions(
                     column_types={c: texto for c in COLUMNAS_FUENTE},
                     strings_can_be_null=False))
@@ -187,9 +223,11 @@ def leer_mes(ruta_csv, mes, cancelado=None):
                 if cusco.num_rows:
                     partes.append(cusco)
             del lector
-    except pa.ArrowInvalid:
+    except (pa.ArrowInvalid, UnicodeDecodeError):
         # El mensaje de pyarrow copia la fila que fallo, y esas filas son de
         # personas: no se muestra.
+        if motivo:
+            raise RuntimeError(motivo[0]) from None
         raise RuntimeError(
             f"El CSV de {mes} tiene una fila que no se puede leer. No se "
             f"escribe nada. Si se repite al volver a intentar, el MTPE "
@@ -211,7 +249,7 @@ def leer_mes(ruta_csv, mes, cancelado=None):
     t = t.append_column("periodo_mes", pa.array([f"{anio}-{num}"] * n, texto))
     t = t.append_column("año", pa.array([anio] * n, texto))
     t = t.append_column("mesnumero", pa.array([num] * n, texto))
-    return t, del_pais
+    return t, del_pais, malformados[0]
 
 
 # ------------------------------------------------------------ cache por mes
@@ -377,11 +415,14 @@ def procesar_mes(item, info, final, avisar=print, progreso=None,
         avisar(f"  {mes}: descargando {tema.miles(info['bytes'] / 1e6)} MB...")
         descargar.bajar(info, ruta_csv, avisar=avisar, progreso=progreso,
                         cancelado=cancelado)
-    tabla, del_pais = leer_mes(ruta_csv, mes, cancelado)
+    tabla, del_pais, malformados = leer_mes(ruta_csv, mes, cancelado)
     _escribir_cache(tabla, cache, huella)
     _borrar(ruta_csv, ruta_csv + ".meta.json")
     avisar(f"  {mes}: {tema.miles(tabla.num_rows)} filas de Cusco de "
-           f"{tema.miles(del_pais)} del país.")
+           f"{tema.miles(del_pais)} del país."
+           + (f" {malformados} registro(s) mal formado(s) sin {DEPARTAMENTO} "
+              f"quedaron fuera, como en la tabla del equipo."
+              if malformados else ""))
     return cache, "descargado"
 
 
