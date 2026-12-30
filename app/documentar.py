@@ -80,18 +80,17 @@ def escribir(carpeta, avisar=print):
         "",
         "## Cómo citar",
         "",
-        "Las tablas que salen del MEF o del INEI, que son las que procesa "
-        "CEE Datos:",
+        "Las tablas que salen del MEF, del INEI o del MTPE, que son las que "
+        "procesa CEE Datos:",
         "",
-        "> Fuentes públicas del Estado peruano (MEF, INEI). Procesado "
+        "> Fuentes públicas del Estado peruano (MEF, INEI, MTPE). Procesado "
         f"por el Centro de Estudios Empresariales de la Cámara de Comercio "
         f"del Cusco con {version.NOMBRE} {version.VERSION}. Fecha de corte: "
         "la de `FECHA_CORTE`, en las tablas que la traen.",
         "",
         "Las tablas elaboradas por el equipo del Observatorio (empleo formal "
-        "e informal, índice RENAMU) y la del MTPE **no se citan así**: se "
-        "citan con la Fuente de su propia ficha y con lo que dice «Antes de "
-        "usarlo».",
+        "e informal, índice RENAMU) **no se citan así**: se citan con la "
+        "Fuente de su propia ficha y con lo que dice «Antes de usarlo».",
         "",
         "La fecha de corte importa: el MEF corrige meses ya cerrados, así que "
         "**dos descargas en fechas distintas no dan exactamente lo mismo**. "
