@@ -2487,9 +2487,13 @@ Dos diferencias que no cambian la cuenta:
   Como número son iguales; la app guarda el texto del CSV.
 - El CSV de 2024-06 trae un registro de 14 campos en vez de 16 (sin tamaño de
   empresa ni departamento). La tabla del equipo no lo tiene, y dejándolo
-  fuera 2024-06 coincide fila por fila. La app lo deja fuera si ninguno de
-  sus campos dice CUSCO; si alguno lo dice, o si un mes trae más de 100, se
-  detiene sin escribir nada.
+  fuera 2024-06 coincide fila por fila. La app lo deja fuera si su texto no
+  dice CUSCO; si lo dice, o si un mes trae más de 100, se detiene sin
+  escribir nada.
+
+También se detiene si las filas leídas no son tantas como las líneas del CSV
+(una comilla sin cerrar junta varias filas en una y se pierden sin dar error)
+o si el mes no trae ninguna fila de Cusco.
 
 ### 36.3 ACTUALIZAR
 
@@ -2505,7 +2509,20 @@ igual al de la primera fila del CSV publicado, que se lee pidiendo solo los
 primeros 16 KB. La tabla del equipo tiene `20260722` en todos sus meses, la
 misma fecha que la primera fila de los 72 CSV publicados hoy. Probado contra
 la tabla real (solo lectura): reutiliza los 62 meses (2020-01 a 2025-02) y
-baja 10 (2025-03 a 2025-12); la revisión toma unos 2 minutos.
+baja 10 (2025-03 a 2025-12); la revisión toma unos 2 minutos. Si esa lectura
+falla por la red, se reintenta y al final se detiene: no se toma como «otra
+fecha», que haría bajar el mes entero.
+
+Un mes válido del archivo que el portal deja de listar se conserva y se nombra
+al terminar, igual que un recurso del portal que no se reconoce (el
+diccionario xlsx y los metadatos docx no cuentan). Si no se reconoce ningún
+mes, se detiene sin escribir.
+
+El ETag y el tamaño se consultan otra vez justo antes de bajar cada mes, y si
+el MTPE lo republica durante la descarga esta se detiene y lo dice.
+
+Mientras baja solo queda ocupada su ficha: las demás se pueden usar, porque
+escriben otros archivos. La carpeta de salida no se puede cambiar.
 
 ### 36.4 Lo que cuesta, y por qué no hay algo más chico
 

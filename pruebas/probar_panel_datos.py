@@ -77,7 +77,7 @@ def probar_ventana(app, tmp):
                    "TrabajadorMTPE")}
     config, critico = flujo.CONFIG, interfaz_qt.QMessageBox.critical
     aviso, avisos = interfaz_qt.QMessageBox.warning, []
-    info = interfaz_qt.QMessageBox.information
+    info, informes = interfaz_qt.QMessageBox.information, []
     buscar = interfaz_qt.Ventana._buscar_actualizacion
     flujo.CONFIG = os.path.join(tmp, "config.json")
     salida = os.path.join(tmp, "salida")
@@ -87,7 +87,8 @@ def probar_ventana(app, tmp):
         setattr(interfaz_qt, n, TrabajadorFalso)
     interfaz_qt.QMessageBox.critical = lambda *_: None
     interfaz_qt.QMessageBox.warning = lambda _v, _t, texto: avisos.append(texto)
-    interfaz_qt.QMessageBox.information = lambda *_: None
+    interfaz_qt.QMessageBox.information = (
+        lambda _v, _t, texto: informes.append(texto))
     interfaz_qt.Ventana._buscar_actualizacion = lambda *_: None
     hilos = TrabajadorFalso.creados
     derivadas_ok = {"hechas": [("canon_per_capita", 1)], "filas": 1,
@@ -233,7 +234,38 @@ def probar_ventana(app, tmp):
            "la nota dice por que mes va")
         v.datos.elegir("renamu_transparencia")
         ok(detener.isHidden(), "DETENER solo aparece en la ficha del MTPE")
+
+        # --- solo ocupa su ficha; la carpeta no se cambia --------------------
+        ok(boton.isEnabled() and "MTPE" not in v.datos.lbl_nota.text()
+           and not v.btn_ruta.isEnabled(),
+           "con el MTPE bajando, otra ficha se puede usar y la carpeta no se "
+           "puede cambiar")
+        antes = len(hilos)
+        boton.click()
+        ok(len(hilos) == antes + 1 and not boton.isEnabled(),
+           "DESCARGAR en otra ficha arranca su descarga")
+        terminar(app, hilos[-1], "listo", "x")
+        ok(boton.isEnabled() and not v.btn_ruta.isEnabled(),
+           "al terminar esa, su boton vuelve y la carpeta sigue bloqueada")
+        v.datos.elegir("ingreso")
+        boton.click()
+        auto = hilos[-1]
+        ok(len(hilos) == antes + 2 and auto.isRunning(),
+           "una automatizacion tambien arranca")
+        terminar(app, auto, "listo", mef_ok)
+        ok(not v.btn_ruta.isEnabled() and v.boton.isEnabled(),
+           "y al terminar no libera la carpeta: el MTPE sigue")
+        v.ir_a("datos")
         v.datos.elegir("mtpe_empleo")
+        antes = len(hilos)
+        boton.click()
+        v._actualizar_desde_datos()
+        ok(not boton.isEnabled() and len(hilos) == antes and mt.isRunning()
+           and not detener.isHidden() and detener.isEnabled()
+           and v.datos.lbl_nota.text() ==
+           "MTPE · MES 2021-03 · 15 DE 72 · 40 %",
+           "la ficha del MTPE sigue ocupada, con su avance y DETENER, y no "
+           "arranca una segunda descarga")
         detener.click()
         ok(mt.isInterruptionRequested() and not detener.isEnabled(),
            "DETENER pide cortar")
@@ -241,6 +273,24 @@ def probar_ventana(app, tmp):
         ok(boton.isEnabled() and detener.isHidden()
            and v.datos.lbl_nota.text() != "MTPE · DETENIENDO…",
            "detenido, el boton vuelve y DETENER se va")
+        ok(v.btn_ruta.isEnabled(), "y la carpeta se puede volver a cambiar")
+        boton.click()
+        mt = hilos[-1]
+        v.arrancar()
+        auto = hilos[-1]
+        terminar(app, mt, "listo", {
+            "filas": 9, "meses": 3, "primero": "202001", "ultimo": "202003",
+            "descargados": 1, "previos": 0, "al_dia": False,
+            "sin_listar": ["202001"], "no_reconocidos": ["Recurso raro"]})
+        ok("202001" in informes[-1].split("ya no lista")[-1]
+           and "Recurso raro" in informes[-1],
+           "el cierre nombra los meses sin listar y lo no reconocido")
+        ok(not v.btn_ruta.isEnabled(),
+           "si termina el MTPE con una automatizacion corriendo, la carpeta "
+           "sigue bloqueada")
+        terminar(app, auto, "cancelado")
+        ok(v.btn_ruta.isEnabled(), "y se libera al terminar la ultima")
+        v.datos.elegir("mtpe_empleo")
         boton.click()
         terminar(app, hilos[-1], "fallo", "sin red")
         ok(boton.isEnabled() and detener.isHidden(),

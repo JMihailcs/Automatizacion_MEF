@@ -18,11 +18,14 @@ Lo que se prueba es lo que dejaria una tabla equivocada sin dar error:
   - la tabla que ya estaba en la carpeta (la del equipo, sin registro por
     mes) no se tira: se reutiliza cada mes cuya fecha de procesamiento es la
     que publica hoy el MTPE, y solo se bajan los que faltan o cambiaron
+  - una comilla sin cerrar o un mes sin filas de Cusco no pasan por buenos
+  - un mes que el portal deja de listar se conserva y se nombra
+  - si el MTPE republica un mes durante la corrida, no se baja sin fin
   - en disco queda a lo sumo el CSV del mes que se esta bajando
 
   python pruebas/probar_mtpe.py
 """
-import json, os, shutil, sys, tempfile, threading, urllib.parse
+import json, os, shutil, sys, tempfile, threading, urllib.error, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,7 +33,7 @@ sys.path.insert(0, os.path.join(RAIZ, "app"))
 
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-import catalogo, descargar, mtpe
+import catalogo, descargar, mtpe, procesar
 from cancelar import Cancelado
 
 fallos = []
@@ -93,6 +96,14 @@ def probar_malformado(tmp):
     ok(a.equals(b), "y las filas de Cusco salen iguales que sin el")
 
 
+def con_comillas(mes, donde):
+    """Un mes con 10 filas de Cusco y una comilla suelta en las de `donde`."""
+    lineas = csv_mes(mes, n_cusco=10).decode().split("\r\n")
+    for i in donde:
+        lineas[i] = lineas[i].replace(";MUJER;", ';"MUJER;', 1)
+    return "\r\n".join(lineas).encode()
+
+
 def nombre(mes):
     return (f"Empleo en el sector formal privado - {mes} [Ministerio de "
             f"Trabajo y Promoción del Empleo - MTPE]")
@@ -105,6 +116,9 @@ class Portal:
         self.archivos = {}          # mes -> (bytes, etag)
         self.faltan = set()         # meses listados que dan 404
         self.cortar_una_vez = set() # meses que se cortan a mitad una vez
+        self.cortar_cabeza = {}     # mes -> veces que se corta el pedido de KB
+        self.sin_listar = set()     # meses que la API no lista
+        self.extra = []             # otros recursos que lista la API
         self.gets = []              # descargas (sin tope de bytes)
         self.cabezas = []           # pedidos de los primeros KB
         padre = self
@@ -141,7 +155,8 @@ class Portal:
                 if self.path.startswith("/api"):
                     res = [{"name": "Diccionario de datos",
                             "url": f"{padre.base}/files/d.xlsx"}]
-                    for mes in sorted(padre.archivos):
+                    res += padre.extra
+                    for mes in sorted(set(padre.archivos) - padre.sin_listar):
                         res.append({"name": nombre(mes),
                                     "url": f"{padre.base}/files/"
                                            + urllib.parse.quote(nombre(mes))
@@ -165,6 +180,10 @@ class Portal:
                 (padre.cabezas if r and r.split("-")[1] else
                  padre.gets).append(mes)
                 trozo = cuerpo[desde:hasta + 1]
+                if r and r.split("-")[1] and padre.cortar_cabeza.get(mes):
+                    padre.cortar_cabeza[mes] -= 1
+                    self.close_connection = True
+                    return
                 if r:
                     self._cab(206, len(trozo), etag,
                               f"bytes {desde}-{hasta}/{len(cuerpo)}")
@@ -263,6 +282,133 @@ def probar_tabla_previa(portal, callar):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def probar_red_y_portal(portal, callar):
+    """Lo que cambia o falla del lado del portal no borra ni rebaja meses."""
+    tmp = tempfile.mkdtemp(prefix="mtpe_portal")
+    final = mtpe.destino(tmp)
+    try:
+        portal.archivos.clear()
+        for mes in ("202001", "202002", "202003"):
+            portal.poner(mes, csv_mes(mes), mes)
+
+        # --- la lectura de los primeros KB falla -------------------------------
+        tabla_del_equipo(final, ["202001", "202002"])
+        antes = huella_archivo(final)
+        portal.gets, portal.cortar_cabeza = [], {"202001": 99}
+        try:
+            mtpe.obtener(tmp, **callar)
+            ok(False, "sin poder leer la fecha publicada: tenia que fallar")
+        except Exception as e:
+            ok("conexión a internet" in mtpe.explicar(e)
+               and portal.gets == [] and huella_archivo(final) == antes,
+               "si la fecha publicada no se puede leer, falla por la red y no "
+               "baja el mes")
+        portal.cortar_cabeza = {"202001": 1}
+        r = mtpe.obtener(tmp, **callar)
+        ok(portal.gets == ["202003"] and r["previos"] == 2,
+           "un corte al leer la fecha se reintenta: el mes no se baja")
+
+        # --- meses que el portal deja de listar --------------------------------
+        portal.sin_listar = {"202001"}
+        antes, portal.gets = huella_archivo(final), []
+        r = mtpe.obtener(tmp, **callar)
+        ok(r["al_dia"] and r["sin_listar"] == ["202001"] and r["meses"] == 3
+           and huella_archivo(final) == antes,
+           "un mes sin listar y nada nuevo: se nombra y no se reescribe")
+        portal.poner("202004", csv_mes("202004"), "202004")
+        r = mtpe.obtener(tmp, **callar)
+        t = pq.read_table(final)
+        ok(r["sin_listar"] == ["202001"] and r["primero"] == "202001"
+           and r["meses"] == 4 and portal.gets == ["202004"]
+           and t["MES"].to_pylist().count("202001") == 3,
+           "al agregar un mes nuevo, el que ya no se lista se conserva")
+        portal.sin_listar, portal.gets = set(), []
+        r = mtpe.obtener(tmp, **callar)
+        ok(r["al_dia"] and r["sin_listar"] == [] and portal.gets == [],
+           "si el portal lo vuelve a listar igual, no se baja")
+
+        os.remove(final)
+        shutil.rmtree(mtpe.carpeta_meses(final))
+        tabla_del_equipo(final, ["202001", "202002"])
+        portal.sin_listar = {"202001"}
+        r = mtpe.obtener(tmp, **callar)
+        ene = pq.read_table(final, filters=[("MES", "=", "202001")])
+        ok(r["sin_listar"] == ["202001"] and ene.num_rows == 3
+           and "842.1900000000001" in ene["REMUNERACION"].to_pylist(),
+           "tambien se conserva un mes de la tabla del equipo, tal cual")
+        portal.sin_listar = set()
+
+        # --- recursos que no se reconocen --------------------------------------
+        portal.extra = [
+            {"name": "Empleo formal 2026 enero", "url": "http://x/a.csv"},
+            {"name": nombre("202005"), "url": "http://x/b.zip"},
+            {"name": "Metadatos", "url": "http://x/m.docx"}]
+        portal.poner("202006", csv_mes("202006"), "202006")
+        r = mtpe.obtener(tmp, **callar)
+        ok(r["no_reconocidos"] == ["Empleo formal 2026 enero",
+                                   nombre("202005")]
+           and r["descargados"] == 1 and r["ultimo"] == "202006",
+           "un recurso que no se reconoce se nombra y el resto se procesa")
+
+        antes, portal.sin_listar = huella_archivo(final), set(portal.archivos)
+        for extra in (portal.extra, []):
+            portal.extra = extra
+            try:
+                mtpe.obtener(tmp, **callar)
+                ok(False, "sin ningun mes en la lista: tenia que fallar")
+            except RuntimeError:
+                ok(huella_archivo(final) == antes,
+                   f"sin ningun mes y {len(extra)} recurso(s) mas: aborta y el "
+                   f"archivo queda intacto")
+        portal.sin_listar = set()
+
+        # --- republicado despues de la primera consulta ------------------------
+        for que, n in (("mas grande", 6), ("mas chico", 2)):
+            portal.poner("202006", csv_mes("202006", n_cusco=4), que + " 1")
+            portal.gets = []
+
+            def republicar(_i, _n, mes):
+                if mes == "202006":
+                    portal.poner(mes, csv_mes(mes, n_cusco=n), que + " 2")
+            r = mtpe.obtener(tmp, en_mes=republicar, **callar)
+            jun = pq.read_table(final, filters=[("MES", "=", "202006")])
+            ok(portal.gets == ["202006"] and jun.num_rows == n
+               and mtpe.obtener(tmp, **callar)["al_dia"],
+               f"republicado {que} durante la corrida: se baja una vez y queda "
+               f"con la version nueva")
+
+        # --- el archivo final tomado por otro programa -------------------------
+        portal.poner("202006", csv_mes("202006"), "tomado")
+        antes = huella_archivo(final)
+        reemplazo, dormir = os.replace, procesar.time.sleep
+
+        def tomado(a, b):
+            if b == final:
+                raise PermissionError(13, "Permission denied", b)
+            return reemplazo(a, b)
+        os.replace, procesar.time.sleep = tomado, lambda _s: None
+        try:
+            mtpe.obtener(tmp, **callar)
+            ok(False, "archivo tomado: tenia que fallar")
+        except Exception as e:
+            msg = mtpe.explicar(e)
+            ok("Cierra Power BI" in msg and "internet" not in msg
+               and ".tmp" not in msg and huella_archivo(final) == antes
+               and not os.path.exists(final + ".tmp"),
+               "con el archivo tomado dice que se cierre Power BI, no que se "
+               "revise la red, y no nombra un .tmp que ya no esta")
+        finally:
+            os.replace, procesar.time.sleep = reemplazo, dormir
+        ok("internet" not in mtpe.explicar(OSError(28, "No space left"))
+           and "internet" in mtpe.explicar(
+               urllib.error.URLError(OSError(10051, "red caida")))
+           and "internet" in mtpe.explicar(ConnectionResetError()),
+           "un disco lleno no se explica como falla de red, y la red si")
+    finally:
+        portal.sin_listar, portal.extra, portal.cortar_cabeza = set(), [], {}
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     portal = Portal()
     api, dormir = mtpe.API, descargar._dormir
@@ -275,8 +421,9 @@ def main():
         # --- la lista de meses sale de la API --------------------------------
         portal.poner("202001", csv_mes("202001"), "a1")
         portal.poner("202002", csv_mes("202002", n_cusco=4), "b1")
-        meses = mtpe.meses_publicados()
-        ok([m["mes"] for m in meses] == ["202001", "202002"],
+        meses, no_reconocidos = mtpe.meses_publicados()
+        ok([m["mes"] for m in meses] == ["202001", "202002"]
+           and no_reconocidos == [],
            "lista los CSV mensuales, en orden, y no el diccionario")
 
         # --- la fecha de procesamiento, con solo los primeros KB ---------------
@@ -303,9 +450,18 @@ def main():
            and pedidos[0] == {"Range": "bytes=0-16383"},
            "lee la fecha de la primera fila aunque un campo entre comillas "
            "lleve «;», pidiendo solo 16 KB")
-        abrir, _ = abrir_con(CAB.encode() + b"\r\n20260722;T1;E")
-        ok(mtpe.fecha_publicada("u", abrir) is None,
-           "sin una primera fila completa, no inventa una fecha")
+        abrir, pedidos = abrir_con(CAB.encode() + b"\r\n20260722;T1;E")
+        try:
+            mtpe.fecha_publicada("u", abrir)
+            ok(False, "sin una primera fila completa: tenia que fallar")
+        except ConnectionError:
+            ok(len(pedidos) > 1,
+               "sin una primera fila completa, reintenta y no inventa una "
+               "fecha")
+        abrir, pedidos = abrir_con(csv_mes("202408").replace(
+            b"REMUNERACION", b"SUELDO", 1))
+        ok(mtpe.fecha_publicada("u", abrir) is None and len(pedidos) == 1,
+           "con otras columnas no hay fecha, y no se reintenta")
 
         # --- DESCARGAR ---------------------------------------------------------
         catalogo_dato = catalogo.POR_CLAVE["mtpe_empleo"]
@@ -412,6 +568,21 @@ def main():
                 "202005", extra=corta("202005", "T9999", "LIMA")
                 * (mtpe.MALFORMADOS_MAX + 1)), "e2c"),
             buscar=f"más de {mtpe.MALFORMADOS_MAX}", prohibido="T9999")
+        for que, donde in (("una comilla sin cerrar", [1]),
+                           ("dos comillas en filas distintas", [5, 8])):
+            falla_y_queda(
+                que, lambda: portal.poner(
+                    "202005", con_comillas("202005", donde), f"e2d{donde}"),
+                buscar="comillas sin cerrar", prohibido="T1")
+        falla_y_queda(
+            "un mes con solo la cabecera",
+            lambda: portal.poner("202005", CAB.encode() + b"\r\n", "e2f"),
+            buscar="ninguna fila de CUSCO")
+        falla_y_queda(
+            "el departamento escrito de otra forma",
+            lambda: portal.poner("202005", csv_mes("202005").replace(
+                b"CUSCO", b"Cusco"), "e2g"),
+            buscar="ninguna fila de CUSCO")
         falla_y_queda(
             "fila de otro mes",
             lambda: portal.poner("202005", csv_mes("202005") +
@@ -467,6 +638,7 @@ def main():
            "al terminar no queda ningun CSV temporal")
 
         probar_tabla_previa(portal, callar)
+        probar_red_y_portal(portal, callar)
         probar_malformado(tmp)
 
         # --- la ficha -------------------------------------------------------------

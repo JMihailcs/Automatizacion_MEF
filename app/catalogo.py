@@ -566,7 +566,9 @@ TODOS = [
                 "publicar. Si en la carpeta ya está la tabla del equipo, sus "
                 "meses se reutilizan cuando su FECHA_PROCESAMIENTO es la "
                 "misma que publica hoy el MTPE para ese mes (se lee de los "
-                "primeros KB del CSV); solo se bajan los demás. Comprobado "
+                "primeros KB del CSV); solo se bajan los demás. Un mes que ya "
+                "estaba y el portal deja de listar se conserva, y al terminar "
+                "se dice cuál. Comprobado "
                 "contra esa tabla en 12 meses repartidos de 2020 a 2025: "
                 "mismas filas, trabajadores, empresas y columnas.",
          obtener=POR_MTPE,
@@ -599,8 +601,9 @@ TODOS = [
              "El CSV de 2024-06 trae un registro mal formado: 14 campos en vez "
              "de 16, sin tamaño de empresa ni departamento. No se puede saber "
              "si es de Cusco y queda fuera, como en la tabla del equipo. Si un "
-             "mes trae uno que dice CUSCO, o más de 100, la descarga se "
-             "detiene sin escribir nada.",
+             "mes trae uno que dice CUSCO, más de 100, comillas sin cerrar o "
+             "ninguna fila de Cusco, la descarga se detiene sin escribir "
+             "nada.",
              "La descarga desde cero es pesada: cada mes son 1,1 a 1,9 GB de "
              "todo el país, 116 GB en total, y a la velocidad medida del "
              "servidor (1,4 a 2,3 MB/s) toma de 14 a 23 horas. El MTPE no "
@@ -608,7 +611,8 @@ TODOS = [
              "tiene la tabla del equipo (2020-01 a 2025-02), ACTUALIZAR "
              "reutiliza sus meses y baja solo los que faltan: hoy 10 meses, "
              "18 GB, de 2 a 4 horas. Se puede detener: lo ya procesado queda "
-             "y la descarga sigue desde ahí.",
+             "y la descarga sigue desde ahí. Mientras baja, las demás fichas "
+             "se pueden usar; la carpeta de salida no se puede cambiar.",
              "Son datos por persona, aunque anónimos: el archivo queda solo "
              "en tu carpeta. No lo subas a un repositorio ni lo compartas "
              "fila por fila; publica conteos.",

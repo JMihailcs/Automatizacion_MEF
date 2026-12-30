@@ -722,12 +722,18 @@ class Ventana(QWidget):
         return True
 
     def _ocupar_datos(self, quien, si):
-        """El boton de DATOS se libera cuando no queda nadie trabajando."""
+        """El boton de DATOS se libera cuando no queda nadie trabajando.
+
+        El MTPE baja durante horas y ocupa solo su ficha. La carpeta de
+        salida no se cambia mientras corre el o una automatizacion.
+        """
         if si:
             self._ocupantes.add(quien)
         else:
             self._ocupantes.discard(quien)
-        self.datos.ocupar(bool(self._ocupantes))
+        self.datos.ocupar(bool(self._ocupantes - {"mtpe"}))
+        self.btn_ruta.setEnabled(
+            not self._ocupantes & {"mtpe", "automatizacion"})
 
     def _bajar_publicada(self, d):
         self._ocupar_datos("publicada", True)
@@ -751,12 +757,11 @@ class Ventana(QWidget):
         if self._mtpe is not None and self._mtpe.isRunning():
             return
         self._ocupar_datos("mtpe", True)
-        self.datos.detenible(True)
+        self.datos.ocupar_mtpe(True)
         self._mtpe = TrabajadorMTPE(flujo.carpeta_salida(self.cfg), self)
 
         def soltar():
-            self.datos.poner_avance("")
-            self.datos.detenible(False)
+            self.datos.ocupar_mtpe(False)
             self._ocupar_datos("mtpe", False)
             self.datos.refrescar()
 
@@ -773,6 +778,14 @@ class Ventana(QWidget):
                 if r.get("previos"):
                     texto += (f" {r['previos']} mes(es) se reutilizaron de "
                               f"la tabla que ya estaba en la carpeta.")
+            if r.get("sin_listar"):
+                texto += ("\n\nEl portal ya no lista estos meses y se "
+                          "conservaron los que ya tenías: "
+                          + ", ".join(r["sin_listar"]) + ".")
+            if r.get("no_reconocidos"):
+                texto += ("\n\nEl portal lista recursos que el programa no "
+                          "reconoce y no usó: "
+                          + "; ".join(r["no_reconocidos"]) + ".")
             QMessageBox.information(self, "Empleo formal del MTPE", texto)
 
         def mal(msg):
@@ -1275,7 +1288,6 @@ class Ventana(QWidget):
 
     def _soltar(self):
         self.boton.setEnabled(True)
-        self.btn_ruta.setEnabled(True)
         self.periodo.setEnabled(True)
         self.btn_cancelar.setEnabled(True)
         self.btn_cancelar.hide()

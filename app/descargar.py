@@ -18,7 +18,7 @@ ETag y Content-Length del ultimo corte en <archivo>.meta.json y los compara
 con un HEAD de un segundo.
 """
 import email.utils
-import datetime, json, os, socket, time
+import datetime, errno, json, os, socket, time
 import urllib.error, urllib.request
 
 from cancelar import Cancelado, revisar
@@ -292,15 +292,23 @@ def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
                    "If-Range": f'"{info["etag"]}"'} if ya else None
             with _abrir(url, cab) as r:
                 modo = "ab" if ya else "wb"
+                etag = (r.headers.get("ETag") or "").strip('"')
+                largo = int(r.headers.get("Content-Length") or total)
+                if (etag and info["etag"] and etag != info["etag"]) or (
+                        r.status != 206 and largo != total):
+                    raise RuntimeError(
+                        f"{fuente} republicó {info['nombre']} mientras se "
+                        f"descargaba, así que lo bajado ya no sirve. NO se "
+                        f"procesa. Volver a presionar el botón: baja la "
+                        f"versión nueva desde cero."
+                        + (" El MEF regenera cerca de las 13:40 UTC; "
+                           "conviene no cruzar esa hora."
+                           if fuente == "el MEF" else ""))
                 if ya and r.status != 206:
-                    # 200 a un pedido con Range significa "el archivo cambio" o
-                    # "no soporto Range". En los dos casos anexar corromperia.
-                    avisar(f"ATENCION: {fuente} republico el archivo mientras "
-                           "se descargaba, asi que lo bajado ya no sirve y se "
-                           "empieza de cero."
-                           + (" El MEF regenera cerca de las 13:40 UTC; "
-                              "conviene no cruzar esa hora."
-                              if fuente == "el MEF" else ""))
+                    # 200 a un pedido con Range y con el mismo archivo es "no
+                    # soporto Range": anexar corromperia.
+                    avisar("el servidor no permite reanudar: se empieza de "
+                           "cero.")
                     ya, modo = 0, "wb"
                 with open(destino, modo) as f:
                     # read1 y NO read: read(TROZO) espera el trozo COMPLETO, asi
@@ -328,6 +336,11 @@ def bajar(info, destino, avisar=print, progreso=None, cancelado=None):
             raise
         except (urllib.error.URLError, OSError, TimeoutError) as e:
             # incluye el socket estancado: la lectura vence a los ESPERA segundos
+            if getattr(e, "errno", None) == errno.ENOSPC:
+                raise RuntimeError(
+                    f"se llenó el disco mientras se descargaba "
+                    f"{info['nombre']}. Liberar espacio y volver a intentar: "
+                    f"lo ya descargado se conserva.") from None
             fallidos += 1
             espera = min(ESPERA_MIN * 2 ** (fallidos - 1), ESPERA_MAX)
             avisar(f"conexion cortada o estancada ({type(e).__name__}). "

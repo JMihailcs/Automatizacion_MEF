@@ -474,7 +474,7 @@ class PanelDatos(QWidget):
         self.lbl_nota.setStyleSheet(f"color:{tema.TINTA_TENUE};")
         h.addWidget(self.lbl_nota)
         self.avance = ""
-        self._detenible = False
+        self.bajando_mtpe = False
         return h
 
     # --------------------------------------------------------------- api
@@ -499,13 +499,15 @@ class PanelDatos(QWidget):
         """La regla de catalogo.accion, a la vista: DESCARGAR, ACTUALIZAR o nada."""
         self.accion = catalogo.accion(d, self.carpeta_fn())
         self.btn_act.setVisible(self.accion is not None)
-        self.btn_detener.setVisible(self._detenible
-                                    and d.obtener == catalogo.POR_MTPE)
+        bajando = self.bajando_mtpe and d.obtener == catalogo.POR_MTPE
+        self.btn_detener.setVisible(bajando)
         if self.accion:
             self.btn_act.setText(self.accion)
-            self.btn_act.setEnabled(not self.ocupado)
-        if self.ocupado:
-            nota = self.avance or "TRABAJANDO…"
+            self.btn_act.setEnabled(not (self.ocupado or bajando))
+        if bajando and self.avance:
+            nota = self.avance
+        elif self.ocupado or bajando:
+            nota = "TRABAJANDO…"
         elif self.accion == catalogo.DESCARGAR:
             if d.obtener == catalogo.POR_CALCULO:
                 nota = "SE DESCARGA LO QUE FALTE Y SE CALCULA"
@@ -527,22 +529,26 @@ class PanelDatos(QWidget):
         self.lbl_nota.setText(nota)
 
     def ocupar(self, si):
-        """Mientras corre una descarga el boton no se puede volver a apretar."""
+        """Mientras corre una descarga el boton no se puede volver a apretar.
+
+        Vale para todas las fichas. La del MTPE dura horas y ocupa solo la
+        suya: ver ocupar_mtpe.
+        """
         self.ocupado = si
-        if not si:
-            self.avance = ""
         if self.ficha.dato:
             self._poner_boton(self.ficha.dato)
 
     def poner_avance(self, texto):
-        """Por donde va una descarga larga, en lugar de «TRABAJANDO…»."""
+        """Por donde va la descarga del MTPE, en su ficha."""
         self.avance = texto
-        if self.ocupado:
+        d = self.ficha.dato
+        if self.bajando_mtpe and d and d.obtener == catalogo.POR_MTPE:
             self.lbl_nota.setText(texto)
 
-    def detenible(self, si):
-        """DETENER, en la ficha del MTPE, mientras su descarga corre."""
-        self._detenible = si
+    def ocupar_mtpe(self, si):
+        """La ficha del MTPE, ocupada y con DETENER, mientras baja."""
+        self.bajando_mtpe = si
+        self.avance = ""
         self.btn_detener.setEnabled(si)
         if self.ficha.dato:
             self._poner_boton(self.ficha.dato)

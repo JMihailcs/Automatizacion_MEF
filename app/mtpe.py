@@ -22,6 +22,8 @@ Lo que hay que saber antes de tocarlo:
   - ACTUALIZAR solo baja los meses nuevos o los que el MTPE republico (otro
     ETag o tamanio). Los demas salen del parquet de cada mes, o del archivo
     final si ese cache se borro.
+  - Un mes que ya estaba en el archivo y el portal deja de listar se conserva
+    y se nombra en el resumen. Un recurso que no se reconoce tambien se nombra.
   - El archivo final se escribe al final de todo, atomico (.tmp y
     os.replace). Si algo falla o se cancela antes, el anterior queda intacto
     y los meses ya procesados se conservan para la proxima vez.
@@ -31,7 +33,7 @@ Lo que hay que saber antes de tocarlo:
   - Son filas por trabajador. Este archivo vive solo en la carpeta de quien
     lo descarga: nunca se sube al repositorio, ni como prueba.
 """
-import csv, datetime, http.client, io, json, os, re, sys, urllib.error
+import csv, datetime, http.client, io, json, os, re, ssl, sys, urllib.error
 import urllib.parse
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -51,6 +53,9 @@ FUENTE = "el MTPE"
 
 ARCHIVO = "ultimo empleo formal.parquet"
 DEPARTAMENTO = "CUSCO"
+
+# El conjunto trae tambien un diccionario (xlsx) y metadatos (docx).
+DOCUMENTOS = (".xlsx", ".docx")
 
 # "Empleo en el sector formal privado - 202001 [Ministerio de ...]"
 RECURSO = re.compile(r"Empleo en el sector formal privado - (\d{4})(\d{2})\b")
@@ -83,24 +88,34 @@ def carpeta_meses(final):
 
 
 def explicar(e):
-    """Una falla de red, en algo que se pueda accionar."""
+    """Una falla de red o de disco, en algo que se pueda accionar."""
     if isinstance(e, urllib.error.HTTPError):
         return (f"La Plataforma de Datos Abiertos respondió {e.code} "
                 f"({e.reason}). Puede estar en mantenimiento: volver a "
                 f"intentar más tarde. Lo ya procesado se conserva.")
-    if isinstance(e, (urllib.error.URLError, OSError,
-                      http.client.HTTPException)):
+    if isinstance(e, (urllib.error.URLError, http.client.HTTPException,
+                      TimeoutError, ConnectionError, ssl.SSLError)):
         motivo = getattr(e, "reason", e)
         return (f"No se pudo conectar con {SERVIDOR} ({motivo}). Revisa la "
                 f"conexión a internet. Si desde otra red sí funciona, hay "
                 f"que pedir que habiliten {SERVIDOR} por el puerto 443. Lo ya "
                 f"procesado se conserva: el botón sigue desde ahí.")
+    if isinstance(e, OSError):
+        return (f"No se pudo leer o escribir un archivo en este equipo ({e}). "
+                f"Revisa que haya espacio en el disco, que la carpeta de "
+                f"salida permita escribir y que ningún otro programa tenga "
+                f"abierto el archivo. Lo ya procesado se conserva.")
     return str(e)
 
 
 # --------------------------------------------------------------- la fuente
 def meses_publicados(abrir=None):
-    """[{'mes': 'AAAAMM', 'url': ...}] de los CSV que publica el MTPE, en orden."""
+    """(meses, no_reconocidos) de lo que lista el portal.
+
+    meses: [{'mes': 'AAAAMM', 'url': ...}] de los CSV, en orden.
+    no_reconocidos: nombres de los recursos que no son ni un CSV mensual ni
+    la documentacion del conjunto.
+    """
     abrir = abrir or descargar._abrir
     with abrir(API) as r:
         crudo = r.read()
@@ -114,20 +129,29 @@ def meses_publicados(abrir=None):
             f"La Plataforma de Datos Abiertos no devolvió la lista de "
             f"archivos del MTPE ({type(e).__name__}). Revisar la página del "
             f"conjunto: {PAGINA}") from None
-    por_mes = {}
+    por_mes, no_reconocidos = {}, []
     for r in recursos:
-        m = RECURSO.search(r.get("name") or "")
+        nombre = r.get("name") or ""
+        m = RECURSO.search(nombre)
         url = r.get("url") or ""
-        if not m or not url.lower().endswith(".csv"):
-            continue
-        anio, mes = int(m.group(1)), int(m.group(2))
-        if 1 <= mes <= 12:
-            por_mes[f"{anio:04d}{mes:02d}"] = url
+        if m and url.lower().endswith(".csv") and 1 <= int(m.group(2)) <= 12:
+            por_mes[m.group(1) + m.group(2)] = url
+        elif m or not url.lower().endswith(DOCUMENTOS):
+            no_reconocidos.append(
+                nombre or os.path.basename(urllib.parse.unquote(url))
+                or "(sin nombre)")
     if not por_mes:
         raise RuntimeError(
             f"La página del conjunto del MTPE ya no lista ningún CSV mensual. "
             f"Puede que lo hayan reemplazado por otro: revisar {PAGINA}")
-    return [{"mes": k, "url": por_mes[k]} for k in sorted(por_mes)]
+    return ([{"mes": k, "url": por_mes[k]} for k in sorted(por_mes)],
+            no_reconocidos)
+
+
+def _consultar(item, avisar=None, cancelado=None):
+    return descargar.cabecera_remota(
+        os.path.basename(urllib.parse.unquote(item["url"])), avisar=avisar,
+        cancelado=cancelado, url=item["url"], fuente=FUENTE)
 
 
 def _huella(info):
@@ -151,6 +175,16 @@ def _cabecera_csv(ruta):
             .rstrip("\r\n").split(";"))
 
 
+def _filas_fisicas(ruta, cancelado=None):
+    """Lineas con datos del CSV, sin la cabecera y sin interpretar comillas."""
+    n = 0
+    with open(ruta, "rb") as f:
+        while lineas := f.readlines(BLOQUE):
+            revisar(cancelado)
+            n += sum(1 for x in lineas if x.strip(b"\r\n"))
+    return n - 1
+
+
 def leer_mes(ruta_csv, mes, cancelado=None):
     """Las filas de Cusco del CSV de un mes, con las columnas del informe.
 
@@ -160,10 +194,12 @@ def leer_mes(ruta_csv, mes, cancelado=None):
     Un registro con otro numero de campos (en 2024-06 el MTPE publico uno con
     14 en vez de 16: le faltan el tamaño de empresa y el departamento) no se
     puede ubicar en sus columnas. Se deja fuera, como en la tabla del equipo
-    (2024-06 coincide con ella fila por fila asi), si ninguno de sus campos
-    dice CUSCO. Si alguno lo dice, o si son mas de MALFORMADOS_MAX, el archivo
-    no es confiable y no se escribe nada. Su texto nunca se muestra: son
-    datos de personas.
+    (2024-06 coincide con ella fila por fila asi), si su texto no dice CUSCO.
+    Si lo dice, si abarca varias lineas (una comilla sin cerrar se traga las
+    filas siguientes) o si son mas de MALFORMADOS_MAX, el archivo no es
+    confiable y no se escribe nada. Tampoco si las filas leidas no son tantas
+    como las lineas del archivo, o si no queda ninguna de Cusco. El texto de
+    un registro nunca se muestra: son datos de personas.
     """
     import pyarrow as pa, pyarrow.csv as pcsv, pyarrow.compute as pc
 
@@ -183,10 +219,15 @@ def leer_mes(ruta_csv, mes, cancelado=None):
     esquema = pa.schema([(c, texto) for c in COLUMNAS_FUENTE])
     partes, del_pais = [], 0
     malformados, motivo = [0], []
+    comillas = (f"El CSV de {mes} tiene comillas sin cerrar que juntan varias "
+                f"filas en una. No se escribe nada. Si se repite al volver a "
+                f"intentar, el MTPE publicó un archivo dañado.")
 
     def malformado(fila):
-        campos = next(csv.reader([fila.text], delimiter=";"), [])
-        if DEPARTAMENTO in (c.strip() for c in campos):
+        if "\n" in fila.text or "\r" in fila.text:
+            motivo.append(comillas)
+            return "error"
+        if DEPARTAMENTO in fila.text:
             motivo.append(
                 f"El CSV de {mes} tiene un registro mal formado "
                 f"({fila.actual_columns} campos en vez de "
@@ -233,7 +274,15 @@ def leer_mes(ruta_csv, mes, cancelado=None):
             f"escribe nada. Si se repite al volver a intentar, el MTPE "
             f"publicó un archivo dañado.") from None
 
+    if del_pais + malformados[0] != _filas_fisicas(ruta_csv, cancelado):
+        raise RuntimeError(comillas)
+
     t = pa.Table.from_batches(partes, schema=esquema)
+    if not t.num_rows:
+        raise RuntimeError(
+            f"El CSV de {mes} no trae ninguna fila de {DEPARTAMENTO}: está "
+            f"dañado o el MTPE cambió cómo escribe el departamento. No se "
+            f"escribe nada.")
     distintos = [m for m in pc.unique(t["MES"]).to_pylist() if m != mes]
     if distintos:
         raise RuntimeError(
@@ -266,6 +315,8 @@ def _leer_huella(ruta, clave):
         md = pq.ParquetFile(ruta).schema_arrow.metadata or {}
         crudo = md.get(clave.encode())
         return json.loads(crudo.decode()) if crudo else None
+    except PermissionError:
+        raise
     except Exception:
         return None
 
@@ -327,22 +378,29 @@ def _borrar_csv(crudos, salvo=None):
 CABEZA = 16 << 10
 
 
-def fecha_publicada(url, abrir=None):
+def fecha_publicada(url, abrir=None, cancelado=None, intentos=4):
     """(FECHA_PROCESAMIENTO, MES) de la primera fila del CSV publicado, o None.
 
     Lee solo los primeros KB. No devuelve nada mas de esa fila: trae
-    identificadores de personas.
+    identificadores de personas. None es que el CSV no tiene ese esquema; una
+    falla de red se reintenta y, si sigue, se lanza.
     """
     abrir = abrir or descargar._abrir
-    try:
-        with abrir(url, {"Range": f"bytes=0-{CABEZA - 1}"}) as r:
-            crudo = r.read(CABEZA)
-    except (urllib.error.URLError, OSError, http.client.HTTPException):
-        return None
-    lineas = crudo.decode("utf-8", errors="replace").lstrip("\ufeff") \
-                  .split("\n")
-    if len(lineas) < 3:              # hace falta la segunda linea COMPLETA
-        return None
+    for intento in range(1, intentos + 1):
+        try:
+            with abrir(url, {"Range": f"bytes=0-{CABEZA - 1}"}) as r:
+                crudo = r.read(CABEZA)
+            lineas = crudo.decode("utf-8", errors="replace") \
+                          .lstrip("\ufeff").split("\n")
+            if len(lineas) < 3:      # hace falta la segunda linea COMPLETA
+                raise ConnectionError("la respuesta llegó cortada")
+            break
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, OSError, http.client.HTTPException):
+            if intento == intentos:
+                raise
+            descargar._dormir(descargar.ESPERA_MIN * intento, cancelado)
     # Con el modulo csv y no con split: hay campos entre comillas que llevan
     # un «;» adentro (2024-08, por ejemplo).
     filas = list(csv.reader(io.StringIO(lineas[0] + "\n" + lineas[1] + "\n"),
@@ -355,60 +413,87 @@ def fecha_publicada(url, abrir=None):
     return (fila[cab.index("FECHA_PROCESAMIENTO")], fila[cab.index("MES")])
 
 
-def _mes_de_la_tabla(final, mes):
-    """(tabla, FECHA_PROCESAMIENTO) de ese mes en el archivo de la carpeta,
-    si pasa las pruebas 1 y 2; si no, None."""
-    import pyarrow as pa, pyarrow.parquet as pq, pyarrow.compute as pc
+def _leer_tabla(final, **que):
+    """Lo pedido del archivo de la carpeta si pasa la prueba 1; si no, None."""
+    import pyarrow as pa, pyarrow.parquet as pq
     try:
         esquema = pq.ParquetFile(final).schema_arrow
         if esquema.names != COLUMNAS or any(
                 f.type != pa.string() for f in esquema):
             return None
-        t = pq.read_table(final, filters=[("MES", "=", mes)])
+        return pq.read_table(final, **que)
+    except PermissionError:
+        raise
     except Exception:
         return None
-    if not t.num_rows:
+
+
+def _mes_de_la_tabla(final, mes):
+    """Las filas de ese mes en el archivo de la carpeta, si pasa las pruebas
+    1 y 2; si no, None."""
+    import pyarrow.compute as pc
+    t = _leer_tabla(final, filters=[("MES", "=", mes)])
+    if t is None or not t.num_rows:
         return None
     if set(pc.unique(t["DEPARTAMENTO"]).to_pylist()) != {DEPARTAMENTO} or \
             set(pc.unique(t["MES"]).to_pylist()) != {mes}:
         return None
-    fechas = pc.unique(t["FECHA_PROCESAMIENTO"]).to_pylist()
-    if len(fechas) != 1 or not fechas[0]:
-        return None
-    return t.replace_schema_metadata(None), fechas[0]
+    return t.replace_schema_metadata(None)
+
+
+def _meses_sin_listar(final, listados):
+    """Los meses validos del archivo de la carpeta que el portal no lista."""
+    import pyarrow.compute as pc
+    if not os.path.exists(final):
+        return []
+    t = _leer_tabla(final, columns=["MES"])
+    if t is None:
+        return []
+    return sorted(m for m in pc.unique(t["MES"]).to_pylist()
+                  if m and m not in listados
+                  and re.fullmatch(r"\d{6}", m)
+                  and _mes_de_la_tabla(final, m) is not None)
 
 
 def procesar_mes(item, info, final, avisar=print, progreso=None,
                  cancelado=None):
-    """Deja el parquet de Cusco de ese mes en el cache. Devuelve (ruta, como).
+    """Deja el parquet de Cusco de ese mes en el cache.
+
+    Devuelve (ruta, como, huella). La huella es la de lo que quedo guardado:
+    antes de bajar se vuelve a consultar, porque `info` puede tener horas.
 
     `como` es 'cache', 'final' (sacado del archivo final que armo esta app),
     'previo' (del archivo que ya estaba en la carpeta, ver arriba) o
     'descargado'.
     """
-    import pyarrow.parquet as pq
+    import pyarrow.parquet as pq, pyarrow.compute as pc
     avisar = avisar or (lambda *_: None)
     mes = item["mes"]
     huella = _huella(info)
     cache = _cache(final, mes)
 
     if _misma(_leer_huella(cache, "mtpe_mes"), huella):
-        return cache, "cache"
+        return cache, "cache", huella
     if _misma(huellas_del_final(final).get(mes), huella):
         t = pq.read_table(final, filters=[("MES", "=", mes)])
         _escribir_cache(t.replace_schema_metadata(None), cache, huella)
-        return cache, "final"
+        return cache, "final", huella
     if os.path.exists(final) and mes not in huellas_del_final(final):
         previo = _mes_de_la_tabla(final, mes)
-        if previo and fecha_publicada(item["url"]) == (previo[1], mes):
-            _escribir_cache(previo[0], cache, dict(huella, origen="previo"))
+        fechas = ([] if previo is None else
+                  pc.unique(previo["FECHA_PROCESAMIENTO"]).to_pylist())
+        if len(fechas) == 1 and fechas[0] and fecha_publicada(
+                item["url"], cancelado=cancelado) == (fechas[0], mes):
+            _escribir_cache(previo, cache, dict(huella, origen="previo"))
             avisar(f"  {mes}: se reutiliza el de la tabla que ya estaba "
                    f"(misma fecha de procesamiento que publica el MTPE).")
-            return cache, "previo"
+            return cache, "previo", huella
 
     crudos = rutas.carpeta_crudos(final)
     ruta_csv = os.path.join(crudos, f"mtpe_{mes}.csv")
     _borrar_csv(crudos, salvo=ruta_csv)
+    info = _consultar(item, avisar, cancelado)
+    huella = _huella(info)
     if descargar.ya_esta_al_dia(ruta_csv, info):
         avisar(f"  {mes}: el CSV ya está en disco y es esa versión.")
     else:
@@ -423,7 +508,7 @@ def procesar_mes(item, info, final, avisar=print, progreso=None,
            + (f" {malformados} registro(s) mal formado(s) sin {DEPARTAMENTO} "
               f"quedaron fuera, como en la tabla del equipo."
               if malformados else ""))
-    return cache, "descargado"
+    return cache, "descargado", huella
 
 
 # --------------------------------------------------------------- el todo
@@ -441,39 +526,51 @@ def obtener(carpeta, avisar=print, progreso=None, cancelado=None, en_mes=None):
     os.makedirs(carpeta, exist_ok=True)
 
     avisar(f"Consultando qué publica {FUENTE} en {SERVIDOR}...")
-    meses = meses_publicados()
+    meses, no_reconocidos = meses_publicados()
     avisar(f"  {len(meses)} meses publicados: {meses[0]['mes']} a "
            f"{meses[-1]['mes']}.")
+    if no_reconocidos:
+        avisar(f"  AVISO: recurso(s) del portal que no se reconocen y no se "
+               f"usan: {'; '.join(no_reconocidos)}.")
 
     infos = []
     for item in meses:
         revisar(cancelado)
-        infos.append(descargar.cabecera_remota(
-            os.path.basename(urllib.parse.unquote(item["url"])),
-            avisar=avisar, cancelado=cancelado, url=item["url"],
-            fuente=FUENTE))
+        infos.append(_consultar(item, avisar, cancelado))
     huellas = {it["mes"]: _huella(i) for it, i in zip(meses, infos)}
 
     previas = huellas_del_final(final)
-    if os.path.exists(final) and set(previas) == set(huellas) and all(
-            _misma(previas[m], huellas[m]) for m in huellas):
+    sin_listar = _meses_sin_listar(final, huellas)
+    todos = sorted([*huellas, *sin_listar])
+    resumen = {"archivo": final, "meses": len(todos), "primero": todos[0],
+               "ultimo": todos[-1], "sin_listar": sin_listar,
+               "no_reconocidos": no_reconocidos}
+    if sin_listar:
+        avisar(f"  AVISO: el portal ya no lista {', '.join(sin_listar)}; se "
+               f"conservan los del archivo que ya estaba.")
+    if os.path.exists(final) and all(
+            _misma(previas.get(m), huellas[m]) for m in huellas):
         avisar(f"{ARCHIVO} ya tiene esos {len(huellas)} meses, sin cambios: "
                f"no hace falta bajar nada.")
-        return {"archivo": final, "filas": pq.read_metadata(final).num_rows,
-                "meses": len(huellas), "primero": meses[0]["mes"],
-                "ultimo": meses[-1]["mes"], "descargados": 0, "previos": 0,
-                "al_dia": True}
+        return dict(resumen, filas=pq.read_metadata(final).num_rows,
+                    descargados=0, previos=0, al_dia=True)
 
-    caches, descargados, previos = [], 0, 0
+    caches, descargados, previos = {}, 0, 0
+    for mes in sin_listar:
+        caches[mes] = _cache(final, mes)
+        huella = previas.get(mes) or {}
+        _escribir_cache(_mes_de_la_tabla(final, mes), caches[mes], huella)
+        if huella:
+            huellas[mes] = huella
     for i, (item, info) in enumerate(zip(meses, infos), 1):
         revisar(cancelado)
         if en_mes:
             en_mes(i, len(meses), item["mes"])
-        ruta, como = procesar_mes(item, info, final, avisar, progreso,
-                                  cancelado)
+        mes = item["mes"]
+        caches[mes], como, huellas[mes] = procesar_mes(
+            item, info, final, avisar, progreso, cancelado)
         descargados += como == "descargado"
         previos += como == "previo"
-        caches.append(ruta)
 
     revisar(cancelado)
     columnas = pa.schema([(c, pa.string()) for c in COLUMNAS])
@@ -491,23 +588,28 @@ def obtener(carpeta, avisar=print, progreso=None, cancelado=None, en_mes=None):
     filas = 0
     try:
         with pq.ParquetWriter(tmp, esquema, compression="snappy") as w:
-            for ruta in caches:
+            for mes in todos:
                 revisar(cancelado)
-                t = pq.read_table(ruta).select(COLUMNAS).cast(columnas)
+                t = pq.read_table(caches[mes]).select(COLUMNAS).cast(columnas)
                 w.write_table(t)
                 filas += t.num_rows
-        procesar.reemplazar(tmp, final, avisar)
+        try:
+            procesar.reemplazar(tmp, final, avisar)
+        except PermissionError:
+            raise RuntimeError(
+                f"No se pudo reemplazar {final}: otro programa lo tiene "
+                f"abierto. Los meses ya procesados se conservan. Cierra "
+                f"Power BI y vuelve a presionar el botón.") from None
     except BaseException:
         _borrar(tmp)
         raise
     _borrar_csv(rutas.carpeta_crudos(final))
-    avisar(f"Listo: {tema.miles(filas)} filas de Cusco, {len(caches)} meses "
-           f"({meses[0]['mes']} a {meses[-1]['mes']}); "
+    avisar(f"Listo: {tema.miles(filas)} filas de Cusco, {len(todos)} meses "
+           f"({todos[0]} a {todos[-1]}); "
            f"{descargados} bajado(s) del MTPE"
            + (f", {previos} de la tabla que ya estaba." if previos else "."))
-    return {"archivo": final, "filas": filas, "meses": len(caches),
-            "primero": meses[0]["mes"], "ultimo": meses[-1]["mes"],
-            "descargados": descargados, "previos": previos, "al_dia": False}
+    return dict(resumen, filas=filas, descargados=descargados,
+                previos=previos, al_dia=False)
 
 
 if __name__ == "__main__":
