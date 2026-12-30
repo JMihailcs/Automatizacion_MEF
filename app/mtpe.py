@@ -6,12 +6,12 @@ formal asalariado privado» de la Plataforma Nacional de Datos Abiertos
 (datosabiertos.gob.pe). Publica UN CSV POR MES, de enero de 2020 en adelante,
 con el esquema completo: los dos identificadores anonimos separados
 (`UUID_TRABAJADOR` y `UUID_EMPRESA`) y `TIPO_CONTRATO`. Medido el 2026-12-30
-contra la tabla del informe: mismas filas, mismos trabajadores y mismas
-empresas, mes por mes (ver PLAN.md §14.5).
+contra 12 meses de la tabla del informe: mismas filas, mismos trabajadores y mismas
+empresas (ver PLAN.md §36.2).
 
 Lo que hay que saber antes de tocarlo:
 
-  - Cada mes pesa 1,4 a 1,9 GB y trae TODO el pais. De eso, Cusco es menos
+  - Cada mes pesa 1,1 a 1,9 GB y trae TODO el pais. De eso, Cusco es menos
     del 2 %. Por eso el CSV se baja a `crudos/`, se filtra en bloques (nunca
     entero en memoria), queda un parquet chico del mes en `mtpe_meses/` y el
     CSV se borra en el acto.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Descarga reanudable y verificada de un CSV del MEF. Porta bajar.sh a Python.
+"""Descarga reanudable y verificada de un CSV (MEF, MTPE). Porta bajar.sh a Python.
 
 bajar.sh no corre en Windows (bash + curl). La logica es la misma y las razones
 tambien, documentadas en PLAN.md §2:
@@ -13,7 +13,7 @@ tambien, documentadas en PLAN.md §2:
     coinciden. Una descarga truncada no da error: da menos filas, y el parquet
     queda silenciosamente incompleto. Es el peor modo de fallo del proyecto.
 
-Ademas evita la descarga entera cuando el MEF no publico nada nuevo: guarda
+Ademas evita la descarga entera cuando la fuente no publico nada nuevo: guarda
 ETag y Content-Length del ultimo corte en <archivo>.meta.json y los compara
 con un HEAD de un segundo.
 """

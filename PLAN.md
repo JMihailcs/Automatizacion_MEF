@@ -1829,7 +1829,7 @@ que solo haya fallado el tag.
 | 3 | Verificar el panel de empleo (página SOCIAL) | pendiente |
 | 4 | `panel gasto municipal F1` (página RECAUDACIÓN) | pendiente |
 
-Y de antes: el MTPE (los `.dta` de STATA), el MEF 2004-2008 con el
+Y de antes: el MTPE (hecho en §36, sin los `.dta`), el MEF 2004-2008 con el
 clasificador viejo, y conectar Power BI, que se dejó para el final.
 
 El orden que conviene es **3 antes que 2**: el 3 es rápido y completa el
