@@ -46,6 +46,14 @@ PARALELO = 4
 PAUSA_MAX = 5.0       # techo de la pausa cuando el servidor anda mal
 SANAS_PARA_SUBIR = 50 # respuestas buenas seguidas para recuperar un paso
 
+# Lo que ya no cambia: un refresco no lo vuelve a pedir. Todo lo demas
+# (ACTIVO, DESACTIVADO TEMPORAL, NO REGISTRADO o un estado nuevo) si.
+ESTADOS_FINALES = ("CERRADO", "ELIMINADO", "DESACTIVADO PERMANENTE")
+
+# Con mas fallas que esta parte de las consultas, la pasada no cuenta como
+# actualizacion completa: queda abierta y la siguiente sigue con lo que falto.
+FALLAS_TOLERADAS = 0.01
+
 # Nuestra columna  <-  campo del API
 CAMPOS = {
     "ESTADO":            "DES_ESTADO",
@@ -200,13 +208,48 @@ def _una(cui, ctx, pausa, consulta):
 
 
 # ------------------------------------------------------------------ el lote
-def _ruta_cache(destino):
-    return destino + ".parcial.jsonl"
+def _ruta_cache(destino, refrescar=False):
+    return destino + (".refresco.jsonl" if refrescar else ".parcial.jsonl")
+
+
+def _leer_cache(ruta):
+    """{cui: fila} de un .jsonl; una linea cortada a medias se ignora."""
+    filas = {}
+    if os.path.exists(ruta):
+        with open(ruta, encoding="utf-8") as f:
+            for linea in f:
+                try:
+                    r = json.loads(linea)
+                    filas[r["CUI"]] = r
+                except ValueError:
+                    continue
+    return filas
+
+
+def _puede_cambiar(fila):
+    estado = str((fila or {}).get("ESTADO") or "").strip().upper()
+    return estado not in ESTADOS_FINALES
+
+
+def ultimo_refresco(destino):
+    """Fecha (AAAA-MM-DD) de la ultima actualizacion completa, o None."""
+    import pyarrow.parquet as pq
+    try:
+        meta = pq.read_schema(destino).metadata or {}
+    except Exception:
+        return None
+    return meta.get(b"refrescado", b"").decode() or None
 
 
 def traer(cuis, destino, avisar=print, progreso=None, cancelado=None,
-          pausa=PAUSA, reconsultar_no_registrados=False, paralelo=PARALELO):
+          pausa=PAUSA, refrescar=False, paralelo=PARALELO):
     """Consulta una lista de CUI y escribe el parquet.
+
+    Normalmente solo pide los CUI que no estan en el parquet anterior. Con
+    `refrescar` pide ademas todos los que todavia pueden cambiar (ver
+    ESTADOS_FINALES). Su avance va en otro .jsonl, para que al reanudar no se
+    confunda una fila vieja con una refrescada, y un CUI que falla conserva
+    la fila que tenia.
 
     Es REANUDABLE: cada respuesta se anexa a un .jsonl al lado del destino.
     Son ~20.000 consultas; si se corta a la mitad, al volver arranca donde
@@ -220,38 +263,37 @@ def traer(cuis, destino, avisar=print, progreso=None, cancelado=None,
     import pyarrow as pa, pyarrow.parquet as pq
     avisar = avisar or (lambda *_: None)
     cuis = [str(c) for c in dict.fromkeys(cuis)]        # unicos, en orden
-    cache = _ruta_cache(destino)
+    cache = _ruta_cache(destino, refrescar)
     os.makedirs(os.path.dirname(os.path.abspath(destino)) or ".", exist_ok=True)
 
     hechos = {}
-    # Lo ya consultado en corridas anteriores NO se vuelve a pedir. La primera
-    # vez son ~20.000 CUI y cerca de hora y media; de ahi en adelante solo los
-    # proyectos nuevos del mes, que son un punado.
-    if os.path.exists(destino):
+    refrescado = ultimo_refresco(destino)
+    primera = not os.path.exists(destino)
+    if primera:
+        if os.path.exists(_ruta_cache(destino, True)):
+            os.remove(_ruta_cache(destino, True))
+    else:
         try:
-            previo = pq.read_table(destino).to_pylist()
-            for r in previo:
+            for r in pq.read_table(destino).to_pylist():
                 if r.get("CUI"):
                     hechos[str(r["CUI"])] = r
             if hechos:
                 avisar(f"     ya estaban en el parquet: {len(hechos):,}")
         except Exception:
-            pass
-    if os.path.exists(cache):
-        with open(cache, encoding="utf-8") as f:
-            for linea in f:
-                try:
-                    r = json.loads(linea)
-                    hechos[r["CUI"]] = r
-                except ValueError:
-                    continue
-        avisar(f"     ya consultados antes: {len(hechos):,}; se reanuda.")
-
-    if reconsultar_no_registrados:
-        # un CUI puede entrar al Banco despues; con esto se vuelve a mirar
-        hechos = {k: v for k, v in hechos.items()
-                  if v.get("ESTADO") != "NO REGISTRADO"}
-    faltan = [c for c in cuis if c not in hechos]
+            if refrescar:
+                raise
+    # el parquet manda: un parcial que sobro de otra corrida es mas viejo
+    for cui, r in _leer_cache(_ruta_cache(destino)).items():
+        hechos.setdefault(cui, r)
+    avance = _leer_cache(cache)
+    if avance:
+        avisar(f"     ya consultados antes: {len(avance):,}; se reanuda.")
+    if refrescar:
+        hechos.update(avance)
+        faltan = [c for c in cuis
+                  if c not in avance and _puede_cambiar(hechos.get(c))]
+    else:
+        faltan = [c for c in cuis if c not in hechos]
     avisar(f"     por consultar: {len(faltan):,} de {len(cuis):,}")
     ctx = _contexto()
     nuevos = fallidos = 0
@@ -295,13 +337,13 @@ def traer(cuis, destino, avisar=print, progreso=None, cancelado=None,
                             avisar(f"     {error}")
                         continue
                     ritmo.bien()
-                    hechos[cui] = r
+                    hechos[cui] = avance[cui] = r
                     f.write(json.dumps(r, ensure_ascii=False) + "\n")
                     nuevos += 1
                     if nuevos % 200 == 0:
                         f.flush()
                     if progreso:
-                        progreso(len(hechos), len(cuis))
+                        progreso(len(cuis) - len(faltan) + nuevos, len(cuis))
     finally:
         # al cancelar no se espera a las consultas en curso: lo que respondan
         # se pierde y se vuelve a pedir la proxima vez, que es lo seguro
@@ -322,11 +364,16 @@ def traer(cuis, destino, avisar=print, progreso=None, cancelado=None,
 
     tabla = pa.table({col: _col(col) for col in COLUMNAS})
     registrados = sum(1 for f in filas if f["ESTADO"] != "NO REGISTRADO")
+    completa = ((primera or refrescar) and
+                fallidos <= FALLAS_TOLERADAS * (len(avance) + fallidos))
+    if completa:
+        refrescado = datetime.date.today().isoformat()
     tabla = tabla.replace_schema_metadata({
         "fuente": "Banco de Inversiones (consulta publica, sin credenciales)",
         "endpoint": URL,
         "consultados": str(len(filas)),
         "registrados": str(registrados),
+        "refrescado": refrescado or "",
         "generado": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
     })
     pq.write_table(tabla, destino + ".tmp", compression="snappy")
@@ -335,11 +382,12 @@ def traer(cuis, destino, avisar=print, progreso=None, cancelado=None,
            f"{len(filas)-registrados:,} no registrados"
            + (f", {fallidos:,} con error" if fallidos else ""))
     avisar(f"     {destino}")
-    if len(filas) == len(cuis) and os.path.exists(cache):
+    terminado = completa if refrescar else len(filas) == len(cuis)
+    if terminado and os.path.exists(cache):
         # completo: el parquet ya es el cache, el parcial sobra
         os.remove(cache)
     return {"filas": len(filas), "registrados": registrados,
-            "fallidos": fallidos, "destino": destino}
+            "fallidos": fallidos, "completa": completa, "destino": destino}
 
 
 def _cli():

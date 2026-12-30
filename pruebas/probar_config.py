@@ -11,8 +11,7 @@ import json, os, shutil, sys, tempfile
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "app"))
 
-import pyarrow as pa, pyarrow.parquet as pq
-import conjuntos, derivadas, flujo
+import conjuntos, flujo
 
 fallos = []
 
@@ -67,24 +66,6 @@ def main():
         ok(flujo.leer_config()["carpeta"] == os.path.normpath(otra),
            "guardar_carpeta persiste y se relee")
 
-        # --- hallar los insumos por su contenido ---------------------------
-        ok(derivadas.hallar_poblacion(tmp) is None,
-           "sin archivo de poblacion devuelve None, no revienta")
-        buena = pa.table({"TIPO": ["DISTRITO", "PROVINCIA"], "AÑO": ["2007"] * 2,
-                          "PROVINCIA": ["CUSCO"] * 2, "DISTRITO": ["CUSCO", "CUSCO"],
-                          "POBLACIÓN": [115867, 390059]})
-        pq.write_table(buena, os.path.join(tmp, "algun_nombre_raro.parquet"))
-        hallada = derivadas.hallar_poblacion(tmp)
-        ok(hallada is not None and hallada.endswith("algun_nombre_raro.parquet"),
-           "halla la poblacion por su esquema, no por su nombre")
-
-        # --- y el filtro, que es el arreglo de fondo ------------------------
-        sal = os.path.join(tmp, "poblacion_distrital.parquet")
-        t = derivadas.poblacion_distrital(hallada, sal, avisar=lambda *_: None)
-        ok(t.num_rows == 1 and t["POBLACION"][0].as_py() == 115867,
-           "se queda con la fila DISTRITO (115.867) y tira la de PROVINCIA")
-        ok(derivadas.hallar_poblacion(tmp) == hallada,
-           "y no se elige a si mismo como insumo en la corrida siguiente")
     finally:
         flujo.CONFIG = original
         shutil.rmtree(tmp, ignore_errors=True)

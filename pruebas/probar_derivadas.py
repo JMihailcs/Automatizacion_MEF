@@ -97,36 +97,6 @@ def main():
         vacio = banco._fila("2001621", None)
         ok(vacio["ESTADO"] == "NO REGISTRADO" and vacio["SITUACION"] is None,
            "un CUI que el Banco no tiene queda como NO REGISTRADO")
-        # --- panel distrital ------------------------------------------------
-        g2 = pa.table({
-            "ANO_EJE": [2025]*6, "MES_EJE": [1, 12, 12, 3, 1, 1],
-            "PROVINCIA_EJECUTORA_NOMBRE": ["CUSCO"]*6,
-            "DISTRITO_EJECUTORA_NOMBRE": ["CUSCO"]*5 + ["OTRO"],
-            "NIVEL_GOBIERNO": ["M"]*5 + ["R"],      # el regional NO entra
-            "MONTO_PIM": [1000.0, 0.0, 0.0, 0.0, 0.0, 9999.0],
-            "MONTO_DEVENGADO": [0.0, 300.0, 100.0, 100.0, 0.0, 9999.0],
-            "RUBRO": [18]*5 + [18],
-            "TIPO_RECURSO": ["0", "N", "H", "N", "N", "N"],
-            "PRODUCTO_PROYECTO": ["3000", "2001", "2002", "2001", "2003", "2009"],
-        })
-        gp = os.path.join(tmp, "g2.parquet")
-        pq.write_table(g2, gp)
-        pp = os.path.join(tmp, "panel.parquet")
-        t = derivadas.panel_distrital(gp, pp, avisar=lambda *_: None)
-        ok(t.num_rows == 1 and t["DISTRITO"][0].as_py() == "CUSCO",
-           "deja fuera los niveles que no son gobierno local")
-        r = t.to_pylist()[0]
-        ok(r["PIM"] == 1000.0 and r["DEVENGADO"] == 500.0,
-           "suma el PIM del rubro completo y todo el devengado")
-        ok(r["PCT_EJECUTADO"] == 50.0, "la tasa es devengado sobre PIM del rubro")
-        ok(r["DEVENGADO_GASIFERO"] == 400.0,
-           "el gasifero va aparte: no cuenta el canon minero")
-        ok(r["PCT_DICIEMBRE"] == 80.0, "concentracion en diciembre: 400 de 500")
-        ok(r["PROYECTOS"] == 3 and r["PROYECTOS_SIN_EJECUCION"] == 1,
-           "cuenta proyectos unicos; el 2003 no devengo nada")
-        ok(abs(r["PCT_SIN_EJECUCION"] - 33.33) < 0.01,
-           "y el porcentaje sin ejecucion sale de ahi")
-
         # --- panel municipal: el ubigeo con ceros ---------------------------
         # El error que esto cubre: construir el ubigeo sin rellenar da '811'
         # en vez de '80101'. El mismo archivo del MEF trae '01' y '1' para la
@@ -155,6 +125,133 @@ def main():
            "sin colarse el nivel regional, que comparte ubigeo")
         ok(filas["80101"]["PCT_EJECUCION"] == 80.0, "240 sobre 300 es 80 %")
         ok(filas["81305"]["PCT_EJECUCION"] == 25.0, "y 10 sobre 40 es 25 %")
+
+        # --- canon per capita: los cuatro valores de control de 2025 -------
+        # Montos y poblacion reales de 2025 (ingreso del MEF y cuadro del
+        # INEI). Cada distrito trae ademas filas que NO deben contar: saldos
+        # de balance, otro nivel de gobierno, otro canon, otro rubro.
+        reales = [("01", "01", "CUSCO", "CUSCO", 34223082.87, 119732),
+                  ("01", "08", "CUSCO", "WANCHAQ", 8015330.08, 61650),
+                  ("09", "01", "LA CONVENCION", "SANTA ANA", 48753885.13, 28908),
+                  ("04", "01", "CALCA", "CALCA", 16207121.38, 24188)]
+        filas_ing = []
+        for prov, dist, pn, dn, monto, _ in reales:
+            base = {"ANO_DOC": 2025, "PROVINCIA_EJECUTORA": prov,
+                    "DISTRITO_EJECUTORA": dist,
+                    "PROVINCIA_EJECUTORA_NOMBRE": pn,
+                    "DISTRITO_EJECUTORA_NOMBRE": dn}
+            filas_ing += [
+                dict(base, NIVEL_GOBIERNO="M", RUBRO="18",
+                     TIPO_RECURSO_NOMBRE="SUB CUENTA - CANON GASIFERO, REGALIAS",
+                     GENERICA_NOMBRE="DONACIONES Y TRANSFERENCIAS",
+                     MONTO_RECAUDADO=monto * 0.75),
+                dict(base, NIVEL_GOBIERNO="M", RUBRO="18",
+                     TIPO_RECURSO_NOMBRE="SUB CUENTA - CANON GASIFERO, RENTA",
+                     GENERICA_NOMBRE="DONACIONES Y TRANSFERENCIAS",
+                     MONTO_RECAUDADO=monto * 0.25),
+                dict(base, NIVEL_GOBIERNO="M", RUBRO="18",
+                     TIPO_RECURSO_NOMBRE="SUB CUENTA - CANON GASIFERO, REGALIAS",
+                     GENERICA_NOMBRE="SALDOS DE BALANCE",
+                     MONTO_RECAUDADO=9e8),
+                dict(base, NIVEL_GOBIERNO="R", RUBRO="18",
+                     TIPO_RECURSO_NOMBRE="SUB CUENTA - CANON GASIFERO, RENTA",
+                     GENERICA_NOMBRE="DONACIONES Y TRANSFERENCIAS",
+                     MONTO_RECAUDADO=9e8),
+                dict(base, NIVEL_GOBIERNO="M", RUBRO="18",
+                     TIPO_RECURSO_NOMBRE="SUB CUENTA - CANON MINERO",
+                     GENERICA_NOMBRE="DONACIONES Y TRANSFERENCIAS",
+                     MONTO_RECAUDADO=9e8),
+                dict(base, NIVEL_GOBIERNO="M", RUBRO="07",
+                     TIPO_RECURSO_NOMBRE="CANON GASIFERO",
+                     GENERICA_NOMBRE="DONACIONES Y TRANSFERENCIAS",
+                     MONTO_RECAUDADO=9e8),
+            ]
+        # un año sin poblacion: el monto queda, el per capita no
+        filas_ing.append(dict(filas_ing[0], ANO_DOC=2012))
+        ing = os.path.join(tmp, "ing.parquet")
+        pq.write_table(pa.Table.from_pylist(filas_ing), ing)
+        pob = os.path.join(tmp, "pob.parquet")
+        pq.write_table(pa.table({
+            "ANIO": [2025] * 4,
+            "UBIGEO": ["8" + p + d for p, d, *_ in reales],
+            "PROVINCIA": [r[2] for r in reales],
+            "DISTRITO": [r[3] for r in reales],
+            "POBLACION": [float(r[5]) for r in reales]}), pob)
+        pc_ = os.path.join(tmp, "canon_per_capita.parquet")
+        t = derivadas.canon_per_capita(ing, pob, pc_, avisar=lambda *_: None)
+        por = {(r["ANIO"], r["DISTRITO"]): r for r in t.to_pylist()}
+        esperado = {"CUSCO": 286, "WANCHAQ": 130, "SANTA ANA": 1687, "CALCA": 670}
+        for dist, soles in esperado.items():
+            r = por[(2025, dist)]
+            ok(round(r["CANON_PER_CAPITA"]) == soles,
+               f"canon per capita 2025 de {dist}: {soles} soles por persona")
+        ok(abs(por[(2025, "CUSCO")]["MONTO_CANON"] - 34223082.87) < 0.01,
+           "sin saldos de balance, sin el regional, sin otro canon ni rubro")
+        ok(por[(2025, "WANCHAQ")]["UBIGEO"] == "80108"
+           and por[(2025, "WANCHAQ")]["POBLACION"] == 61650.0,
+           "trae el monto, la poblacion y el ubigeo con que se cruzaron")
+        ok(por[(2012, "CUSCO")]["MONTO_CANON"] > 0
+           and por[(2012, "CUSCO")]["POBLACION"] is None
+           and por[(2012, "CUSCO")]["CANON_PER_CAPITA"] is None,
+           "sin poblacion de ese año, el per capita queda vacio, no en cero")
+
+        # --- proyectos con canon por distrito -------------------------------
+        g4 = pa.table({
+            "ANO_EJE": [2024, 2024, 2024, 2024, 2024, 2024, 2024],
+            "MES_EJE": [1, 5, 3, 1, 1, 1, 1],
+            "NIVEL_GOBIERNO": ["M", "M", "M", "R", "M", "M", "M"],
+            "PRODUCTO_PROYECTO": ["2001", "2001", "2002", "2001", "3000",
+                                  "2003", "2001"],
+            "PRODUCTO_PROYECTO_NOMBRE": ["VIEJO", "NUEVO", "B", "R", "ACC",
+                                         "C", "X"],
+            "PROVINCIA_EJECUTORA_NOMBRE": ["CUSCO"] * 6 + ["CALCA"],
+            "DISTRITO_EJECUTORA_NOMBRE": ["CUSCO"] * 6 + ["CALCA"],
+            "MONTO_DEVENGADO": [10.0, 5.0, 0.0, 99.0, 99.0, 99.0, 7.0],
+            "RUBRO": ["18", "18", "18", "18", "18", "18", "18"],
+            "TIPO_RECURSO": ["N", "M", "N", "N", "N", "A", "N"],
+            "TIPO_RECURSO_NOMBRE": ["SUB CUENTA - CANON GASIFERO, REGALIAS",
+                                    "SUB CUENTA - CANON GASIFERO, RENTA",
+                                    "SUB CUENTA - CANON GASIFERO, REGALIAS",
+                                    "x", "x", "REGALIAS MINERAS",
+                                    "SUB CUENTA - CANON GASIFERO, REGALIAS"],
+        })
+        gpc = os.path.join(tmp, "g4.parquet")
+        pq.write_table(g4, gpc)
+        t = derivadas.proyectos_canon(gpc, os.path.join(tmp, "pc.parquet"),
+                                      avisar=lambda *_: None)
+        ok(t.column_names == ["CUI", "NOMBRE_PROYECTO", "PROVINCIA",
+                              "DISTRITO", "MONTO_TOTAL", "TIPOS_RECURSO",
+                              "AÑO", "ESTADO_EJECUCION"],
+           "proyectos_canon tiene las columnas de la tabla que reemplaza")
+        filas = {(r["CUI"], r["DISTRITO"]): r for r in t.to_pylist()}
+        ok(set(filas) == {("2001", "CUSCO"), ("2002", "CUSCO"),
+                          ("2001", "CALCA")},
+           "solo municipal, solo proyectos, solo canon gasifero; por distrito")
+        r = filas[("2001", "CUSCO")]
+        ok(r["MONTO_TOTAL"] == 15.0 and r["TIPOS_RECURSO"] ==
+           "SUB CUENTA - CANON GASIFERO, REGALIAS, SUB CUENTA - CANON GASIFERO, RENTA",
+           "suma el devengado y lista los tipos de recurso, ordenados")
+        ok(r["NOMBRE_PROYECTO"] == "NUEVO", "el nombre es el del mes mas reciente")
+        ok(filas[("2002", "CUSCO")]["ESTADO_EJECUCION"] == "SIN EJECUCIÓN"
+           and r["ESTADO_EJECUCION"] == "CON EJECUCIÓN",
+           "ESTADO_EJECUCION es MONTO_TOTAL > 0")
+
+        # --- que se corre para cada tabla ----------------------------------
+        ok(derivadas.que_correr(["canon_per_capita"]) ==
+           ["poblacion_distrital", "canon_per_capita"],
+           "canon per capita arrastra a la poblacion")
+        ok(derivadas.insumos(["poblacion_distrital"]) == set(),
+           "la poblacion no necesita los parquet del MEF")
+        ok(derivadas.insumos(["canon_per_capita"]) == {"ingreso"}
+           and derivadas.insumos(["proyectos_canon"]) == {"gasto"},
+           "cada tabla pide solo el parquet que usa")
+        ok(derivadas.que_correr(["ultimos proyectos"]) ==
+           ["banco_inversiones", "ultimos proyectos"],
+           "«ultimos proyectos» consulta antes el Banco de Inversiones")
+        nombres = [n for n, _, _ in derivadas.TABLAS]
+        ok(not {"CUI_Coincidentes", "censo_empleo", "panel_distrital"}
+           & set(nombres),
+           "CUI_Coincidentes, el censo y el panel distrital ya no se generan")
 
         ok(set(banco.COLUMNAS) == {"CUI", "ESTADO", "NOMBRE", "TIPO_FORMATO",
                                    "SITUACION", "COSTO_VIABLE",

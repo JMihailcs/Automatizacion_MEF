@@ -32,11 +32,93 @@ def main():
     ok(len({d.clave for d in catalogo.TODOS}) == len(catalogo.TODOS),
        "no hay claves repetidas")
 
+    # --- solo lo que usa el informe de Power BI ---------------------------
+    esperado = ["ingreso", "gasto", "canon_per_capita", "panel_municipal",
+                "banco_inversiones", "ultimos proyectos", "proyectos_canon",
+                "poblacion_distrital", "mtpe_empleo", "empleo_formal_informal",
+                "renamu_transparencia", "Dim_anio", "Dim_provincia",
+                "Dim_distrito"]
+    ok([d.clave for d in catalogo.TODOS] == esperado,
+       "el catalogo es exactamente la lista de tablas del informe")
+    fuera = {"nbi_distrital", "pobreza_monetaria", "luminosidad_nocturna",
+             "renamu_centros_poblados", "lorenz_canon",
+             "ficha_tecnica_indicadores", "censo_empleo", "CUI_Coincidentes",
+             "panel_distrital", "canon_poblacion", "canon_ingreso_percapita",
+             "canon_percapita", "canon_gasifero_distrito"}
+    ok(not fuera & set(catalogo.POR_CLAVE), "las tablas retiradas no figuran")
+
+    # --- nadie deja archivos a mano ---------------------------------------
+    ok(set(catalogo.ESTADOS) == {catalogo.AUTOMATICA, catalogo.FIJA,
+                                 catalogo.EN_PREPARACION}
+       and not hasattr(catalogo, "ARCHIVO")
+       and not hasattr(catalogo, "NO_CONECTADA"),
+       "ya no existen «Llega como archivo» ni «No conectada»")
+    textos = []
+    for d in catalogo.TODOS:
+        textos += [d.que_es, d.fuente, d.metodo, d.periodo, *d.sirve_para,
+                   *d.cuidado, *d.no_responde]
+    textos += [e[1] for e in catalogo.ESTADOS.values()]
+    manual = re.compile(r"dej(ar|a|e)[^.]{0,30}archivo|llega como archivo|"
+                        r"no conectada|copia cerrada", re.I)
+    ok(not [t for t in textos if manual.search(t)],
+       "ningun texto pide dejar un archivo en la carpeta")
+    ok(all(d.obtener for d in catalogo.TODOS if d.clave != "mtpe_empleo"),
+       "todas las fichas tienen como obtenerse, salvo el MTPE")
+    ok(catalogo.POR_CLAVE["mtpe_empleo"].obtener is None,
+       "el MTPE no tiene una descarga falsa: se conecta despues")
+    for d in catalogo.TODOS:
+        ok(bool(d.metodo and d.fuente), f"{d.clave}: dice origen y metodo")
+    for clave in ("ingreso", "gasto", "banco_inversiones",
+                  "poblacion_distrital"):
+        ok(catalogo.POR_CLAVE[clave].url.startswith("https://"),
+           f"{clave}: enlaza a la fuente oficial")
+    for clave in ("empleo_formal_informal", "renamu_transparencia"):
+        d = catalogo.POR_CLAVE[clave]
+        ok("no documentado" in d.metodo and "no documentado" in d.fuente,
+           f"{clave}: dice «no documentado» donde no esta probado")
+    ok(catalogo.ADVERTENCIA_RENAMU ==
+       "Advertencia: este índice fue elaborado por el equipo y no es una "
+       "estadística oficial del INEI. Su método de cálculo no está "
+       "documentado y presenta valores atípicos: en 2017 todos los distritos "
+       "tienen el mismo valor. Úselo solo como referencia."
+       and catalogo.ADVERTENCIA_RENAMU in
+       catalogo.POR_CLAVE["renamu_transparencia"].cuidado,
+       "la ficha RENAMU lleva la advertencia, palabra por palabra")
+    pob = catalogo.POR_CLAVE["poblacion_distrital"]
+    ok(catalogo.POBLACION_2016 in pob.cuidado
+       and "ESTIMACIÓN" in catalogo.POBLACION_2016
+       and "promedio de 2015 y 2017" in catalogo.POBLACION_2016,
+       "la ficha de poblacion dice que 2016 es un promedio, una estimacion")
+    ok(catalogo.POBLACION_2017 in pob.cuidado
+       and "no se localizó su fuente oficial" in catalogo.POBLACION_2017,
+       "y que la fuente oficial de 2017 no se localizo")
+    ok(catalogo.POBLACION_2007_2017 in pob.cuidado
+       and "Boletín Especial N° 18" in catalogo.POBLACION_2007_2017
+       and "1 089" in catalogo.POBLACION_2007_2017,
+       "y que 2007-2015 coincide con el Boletin N° 18, con lo comprobado")
+    ok(pob.periodo == "2007 – 2026", "la poblacion cubre 2007-2026")
+    pcap = catalogo.POR_CLAVE["proyectos_canon"]
+    ok(any("290" in c for c in pcap.cuidado),
+       "proyectos con canon documenta las 290 diferencias")
+    import fuentes
+    for d in catalogo.TODOS:
+        if d.obtener == catalogo.POR_REPOSITORIO:
+            ok(d.archivo == fuentes.PUBLICADAS[d.clave].archivo,
+               f"{d.clave}: la ficha y la descarga usan el mismo archivo")
+
     # --- lo que la app GENERA tiene que estar en el catalogo --------------
     genera = {n for n, _, _ in derivadas.TABLAS}
     catalogadas = {d.clave for d in catalogo.TODOS}
     faltan = genera - catalogadas
     ok(not faltan, f"toda tabla generada esta catalogada (faltan: {faltan})")
+    calculadas = {d.clave for d in catalogo.TODOS
+                  if d.obtener == catalogo.POR_CALCULO}
+    ok(calculadas == genera,
+       "y toda ficha calculada la genera derivadas, y nada mas")
+    for d in catalogo.TODOS:
+        if d.obtener == catalogo.POR_CALCULO:
+            ok(d.archivo == d.clave + ".parquet",
+               f"{d.clave}: la ficha mira el archivo que escribe derivadas")
 
     # --- la metodologia cubre las automatizaciones ------------------------
     import conjuntos
@@ -58,7 +140,7 @@ def main():
     # --- el diccionario sale del catalogo, no de una copia ---------------
     tmp = tempfile.mkdtemp(prefix="meddoc")
     try:
-        doc = documentar.escribir(tmp, {}, avisar=lambda *_: None)
+        doc = documentar.escribir(tmp, avisar=lambda *_: None)
         texto = open(doc, encoding="utf-8").read()
         for d in catalogo.TODOS:
             ok(d.titulo in texto, f"el diccionario incluye «{d.titulo[:28]}»")

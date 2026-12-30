@@ -8,7 +8,6 @@ definicion viva en el codigo y no en la memoria de quien las hizo.
   python app/derivadas.py scatter   --gasto G.parquet --empleo E.parquet
   python app/derivadas.py devengado --gasto G.parquet [--extra viejos.json]
   python app/derivadas.py todas     --ingreso I.parquet --gasto G.parquet [--banco B.parquet]
-  python app/derivadas.py panel     --gasto G.parquet
 
 Reglas medidas, no supuestas (ver PLAN.md seccion 14).
 """
@@ -313,180 +312,11 @@ def ultimos_proyectos(gasto, destino, banco=None, avisar=print):
     return _escribir(t, destino, avisar)
 
 
-def cui_coincidentes(gasto, banco, destino, avisar=print):
-    """Los CUI del gasto que tambien estan en el Banco de Inversiones.
-
-    Verificado: son exactamente la interseccion, 17.895 de 25.963.
-    """
-    import pyarrow as pa, pyarrow.parquet as pq, pyarrow.compute as pc
-    if not (banco and os.path.exists(banco)):
-        avisar("     CUI_Coincidentes: se omite, falta el archivo del Banco "
-               "de Inversiones.")
-        return None
-    g = pq.read_table(gasto, columns=["PRODUCTO_PROYECTO"])
-    gc = {v for v in pc.unique(g["PRODUCTO_PROYECTO"].combine_chunks()).to_pylist() if v}
-    b = pq.read_table(banco, columns=["CUI"])
-    bc = {str(v) for v in b["CUI"].to_pylist() if v is not None}
-    v = sorted(gc & bc)
-    avisar(f"     interseccion: {len(v):,} de {len(gc):,} CUI del gasto")
-    t = pa.table({"PRODUCTO_PROYECTO": pa.array(v, pa.string())}) \
-          .replace_schema_metadata(_meta(
-              "CUI presentes en el gasto del MEF y en el Banco de Inversiones"))
-    return _escribir(t, destino, avisar)
-
-
-# ------------------------------------------------------------------ poblacion
-def poblacion_distrital(origen, destino, avisar=print):
-    """Poblacion por distrito y anio, quedandose SOLO con las filas distritales.
-
-    Arregla un error que inflaba la poblacion de Cusco un 52 % en 2007 y un
-    60 % en 2017. La tabla que usaba el tablero tomaba, para los 8 distritos
-    que se llaman igual que su provincia (Cusco, Anta, Calca, Acomayo,
-    Espinar, Paruro, Paucartambo, Urubamba), la poblacion de la PROVINCIA
-    entera. El distrito de Cusco figuraba con 390.059 habitantes, mas que toda
-    su provincia.
-
-    El origen trae las dos cosas marcadas en una columna TIPO. Basta quedarse
-    con 'DISTRITO'. Ver PLAN.md 24.1.
-    """
-    import pyarrow as pa, pyarrow.parquet as pq, pyarrow.compute as pc
-    avisar = avisar or (lambda *_: None)
-    t = pq.read_table(origen)
-    faltan = [c for c in ("TIPO", "AÑO", "PROVINCIA", "DISTRITO", "POBLACIÓN")
-              if c not in t.column_names]
-    if faltan:
-        raise RuntimeError(
-            f"ABORTA: a {os.path.basename(origen)} le faltan las columnas "
-            f"{faltan}. Se esperaba la tabla de poblacion con TIPO "
-            f"('DISTRITO'/'PROVINCIA'), AÑO, PROVINCIA, DISTRITO y POBLACIÓN.")
-
-    antes = t.num_rows
-    t = t.filter(pc.equal(pc.utf8_upper(pc.cast(t["TIPO"], pa.string())), "DISTRITO"))
-    avisar(f"     {t.num_rows:,} filas distritales de {antes:,} "
-           f"({antes - t.num_rows:,} eran totales de provincia)")
-    if not t.num_rows:
-        raise RuntimeError("ABORTA: ninguna fila con TIPO='DISTRITO'.")
-
-    anios = pc.cast(t["AÑO"], pa.int64())
-    pobl = pc.cast(t["POBLACIÓN"], pa.float64())
-    cols = {"ANIO": anios,
-            "PROVINCIA": pc.cast(t["PROVINCIA"], pa.string()),
-            "DISTRITO": pc.cast(t["DISTRITO"], pa.string()),
-            "POBLACION": pobl}
-    if "UBIGEO" in t.column_names:
-        cols["UBIGEO"] = pc.cast(t["UBIGEO"], pa.string())
-    out = pa.table(cols).sort_by([("ANIO", "ascending"), ("PROVINCIA", "ascending"),
-                                  ("DISTRITO", "ascending")])
-
-    # control: el total por anio tiene que ser creible
-    a = out.group_by("ANIO").aggregate([("POBLACION", "sum")]).sort_by("ANIO")
-    pares = list(zip(a["ANIO"].to_pylist(), a["POBLACION_sum"].to_pylist()))
-    avisar(f"     Cusco: {pares[0][1]:,.0f} hab en {pares[0][0]} -> "
-           f"{pares[-1][1]:,.0f} en {pares[-1][0]}")
-    # el censo 2007 dio 1.171.403; una proyeccion razonable no se va al doble
-    primero = pares[0][1]
-    if primero > 1_600_000:
-        avisar(f"     AVISO: {primero:,.0f} habitantes en {pares[0][0]} es "
-               f"demasiado para Cusco (censo 2007: 1.171.403). Revisar si se "
-               f"colaron filas de provincia.")
-
-    out = out.replace_schema_metadata(_meta(
-        "poblacion por distrito y anio, solo filas TIPO='DISTRITO'; las de "
-        "PROVINCIA se descartan porque inflaban a los distritos homonimos"))
-    return _escribir(out, destino, avisar)
-
-
-# ------------------------------------------------------------- panel distrital
+# ----------------------------------------------------------- gobiernos locales
 # Solo gobiernos locales. Mezclar niveles rompe la comparacion: WANCHAQ
 # encabezaria con 746 millones, pero eso es el Gobierno Regional, que esta
 # registrado ahi. Ver PLAN.md 22.5.
 NIVEL_LOCAL = "M"
-
-
-def panel_distrital(gasto, destino, anios=None, avisar=print):
-    """Una fila por distrito y anio: cuanto recibio y que hizo con el.
-
-    Misma granularidad que la tabla del RENAMU, asi que entra en los mismos
-    visuales sin tocar relaciones ni segmentadores.
-
-    OJO con la tasa de ejecucion. El PIM del canon se registra SIN desagregar
-    (TIPO_RECURSO '0', "CANON") y la ejecucion SI se desagrega por subcuenta.
-    O sea que no existe un "% de ejecucion del canon gasifero": dividiria un
-    devengado real entre un PIM de cero. Por eso PIM y PCT_EJECUTADO son de
-    TODO el rubro 18, y el gasifero va aparte en DEVENGADO_GASIFERO.
-    Ver PLAN.md 22.1.
-    """
-    import pyarrow as pa, pyarrow.parquet as pq, pyarrow.compute as pc
-    import collections
-    avisar = avisar or (lambda *_: None)
-
-    g = pq.read_table(gasto, columns=[
-        "ANO_EJE", "MES_EJE", "PROVINCIA_EJECUTORA_NOMBRE",
-        "DISTRITO_EJECUTORA_NOMBRE", "NIVEL_GOBIERNO", "MONTO_PIM",
-        "MONTO_DEVENGADO", "RUBRO", "TIPO_RECURSO", "PRODUCTO_PROYECTO"])
-    g = g.filter(pc.and_(pc.equal(_codigo_entero(g["RUBRO"]), conjuntos.RUBRO_CANON),
-                         pc.equal(g["NIVEL_GOBIERNO"], NIVEL_LOCAL)))
-    if anios:
-        g = g.filter(pc.is_in(g["ANO_EJE"], value_set=pa.array(list(anios))))
-    avisar(f"     canon de gobiernos locales: {g.num_rows:,} filas")
-
-    gasif = set(conjuntos.TIPO_RECURSO_GASIFERO)
-    acc = collections.defaultdict(
-        lambda: {"pim": 0.0, "dev": 0.0, "dic": 0.0, "gas": 0.0,
-                 "prov": "", "proy": set(), "con": set()})
-    for anio, mes, prov, dist, pim, dev, tipo, cui in zip(
-            g["ANO_EJE"].to_pylist(), g["MES_EJE"].to_pylist(),
-            g["PROVINCIA_EJECUTORA_NOMBRE"].to_pylist(),
-            g["DISTRITO_EJECUTORA_NOMBRE"].to_pylist(),
-            g["MONTO_PIM"].to_pylist(), g["MONTO_DEVENGADO"].to_pylist(),
-            g["TIPO_RECURSO"].to_pylist(), g["PRODUCTO_PROYECTO"].to_pylist()):
-        if not dist:
-            continue
-        x = acc[(int(anio), dist)]
-        x["prov"] = prov or x["prov"]
-        x["pim"] += pim or 0.0
-        d = dev or 0.0
-        x["dev"] += d
-        if mes == 12:
-            x["dic"] += d
-        if (tipo or "").strip() in gasif:
-            x["gas"] += d
-        if cui and cui.startswith(conjuntos.PREFIJO_PROYECTO):
-            x["proy"].add(cui)
-            if d > 0:
-                x["con"].add(cui)
-
-    filas = []
-    for (anio, dist), x in sorted(acc.items()):
-        n = len(x["proy"])
-        sin = n - len(x["con"])
-        filas.append({
-            "ANIO": anio, "PROVINCIA": x["prov"], "DISTRITO": dist,
-            "PIM": x["pim"], "DEVENGADO": x["dev"],
-            "PCT_EJECUTADO": round(100 * x["dev"] / x["pim"], 2) if x["pim"] > 0 else None,
-            "DEVENGADO_GASIFERO": x["gas"],
-            "DEVENGADO_DICIEMBRE": x["dic"],
-            # un anio parejo pondria 8,3 % en diciembre (1/12)
-            "PCT_DICIEMBRE": round(100 * x["dic"] / x["dev"], 2) if x["dev"] > 0 else None,
-            "PROYECTOS": n, "PROYECTOS_SIN_EJECUCION": sin,
-            "PCT_SIN_EJECUCION": round(100 * sin / n, 2) if n else None,
-        })
-
-    tipos = {"ANIO": pa.int64(), "PROVINCIA": pa.string(), "DISTRITO": pa.string(),
-             "PIM": pa.float64(), "DEVENGADO": pa.float64(),
-             "PCT_EJECUTADO": pa.float64(), "DEVENGADO_GASIFERO": pa.float64(),
-             "DEVENGADO_DICIEMBRE": pa.float64(), "PCT_DICIEMBRE": pa.float64(),
-             "PROYECTOS": pa.int64(), "PROYECTOS_SIN_EJECUCION": pa.int64(),
-             "PCT_SIN_EJECUCION": pa.float64()}
-    t = pa.table({c: pa.array([f[c] for f in filas], tp) for c, tp in tipos.items()})
-    t = t.replace_schema_metadata(_meta(
-        "una fila por distrito y anio: canon recibido y ejecutado, solo "
-        "gobiernos locales. PIM y PCT_EJECUTADO son del rubro 18 completo "
-        "porque el presupuesto del canon no se desagrega por subcuenta."))
-    d = len({f["DISTRITO"] for f in filas})
-    avisar(f"     {len(filas):,} filas: {d} distritos x "
-           f"{len({f['ANIO'] for f in filas})} anio(s)")
-    return _escribir(t, destino, avisar)
 
 
 # ------------------------------------------------------------ panel municipal
@@ -507,9 +337,6 @@ def _ubigeo(tabla, col_prov="PROVINCIA_EJECUTORA", col_dist="DISTRITO_EJECUTORA"
 
 def panel_municipal(gasto, destino, avisar=print):
     """Presupuesto y ejecucion de cada municipalidad distrital, TODOS los rubros.
-
-    No es lo mismo que panel_distrital: aquel mira solo el canon (rubro 18),
-    este mira el presupuesto municipal completo.
 
     Regla verificada contra la tabla del tablero sobre 1.897 filas de
     2009-2025: PIA coincide en 1.897 de 1.897. PIM en el 97,8 % y devengado en
@@ -552,66 +379,240 @@ def panel_municipal(gasto, destino, avisar=print):
     return _escribir(out, destino, avisar)
 
 
-# ------------------------------------------------------- hallar los insumos
-# Hay fuentes que no se pueden descargar y llegan como archivo: la poblacion
-# del INEI y el volcado del Banco de Inversiones. En vez de pedir una ruta por
-# cada una, se buscan DENTRO de la carpeta de salida, por su contenido y no
-# por su nombre: el usuario deja el archivo ahi y listo.
-COLS_POBLACION = {"TIPO", "AÑO", "PROVINCIA", "DISTRITO", "POBLACIÓN"}
+# --------------------------------------------------------- proyectos con canon
+def proyectos_canon(gasto, destino, avisar=print):
+    """Proyectos de canon gasifero de las municipalidades, por distrito y año.
+
+    Reemplaza a «Proyectos_Todos (CON CONTEO EJECUTADO», que se armaba a mano.
+    La regla se recupero comparando con esa copia (diciembre de 2026):
+
+      gasto, RUBRO 18, TIPO_RECURSO 7/8/M/N, NIVEL_GOBIERNO 'M',
+      PRODUCTO_PROYECTO que empieza en 2; una fila por
+      (CUI, año, provincia, distrito de la ejecutora).
+
+    Reproduce sus 54 915 filas (las mismas claves, ni una de mas ni de menos)
+    y TIPOS_RECURSO en las 54 915. MONTO_TOTAL coincide al centimo en 54 625
+    (99,47 %); las 290 restantes difieren poco y se concentran en 2024 y
+    2013, lo que es consistente con meses que el MEF reviso despues.
+
+    El Banco de Inversiones no hace falta para armarla: los 17 895 CUI de la
+    copia estan todos en el gasto con rubro 18 y en el Banco, y filtrar por el
+    Banco no cambia ni una fila.
+    """
+    import pyarrow as pa, pyarrow.parquet as pq, pyarrow.compute as pc
+    import collections
+    avisar = avisar or (lambda *_: None)
+    g = pq.read_table(gasto, columns=[
+        "ANO_EJE", "MES_EJE", "NIVEL_GOBIERNO", "PRODUCTO_PROYECTO",
+        "PRODUCTO_PROYECTO_NOMBRE", "PROVINCIA_EJECUTORA_NOMBRE",
+        "DISTRITO_EJECUTORA_NOMBRE", "MONTO_DEVENGADO", "RUBRO",
+        "TIPO_RECURSO", "TIPO_RECURSO_NOMBRE"])
+    g = _canon(g)
+    g = g.filter(pc.and_(pc.equal(g["NIVEL_GOBIERNO"], NIVEL_LOCAL),
+                         pc.starts_with(g["PRODUCTO_PROYECTO"],
+                                        conjuntos.PREFIJO_PROYECTO)))
+    avisar(f"     canon gasifero municipal, solo proyectos: {g.num_rows:,} filas")
+
+    acc = collections.defaultdict(lambda: [0.0, set(), (-1, -1), None])
+    for anio, mes, cui, nom, prov, dist, monto, tipo in zip(
+            g["ANO_EJE"].to_pylist(), g["MES_EJE"].to_pylist(),
+            g["PRODUCTO_PROYECTO"].to_pylist(),
+            g["PRODUCTO_PROYECTO_NOMBRE"].to_pylist(),
+            g["PROVINCIA_EJECUTORA_NOMBRE"].to_pylist(),
+            g["DISTRITO_EJECUTORA_NOMBRE"].to_pylist(),
+            g["MONTO_DEVENGADO"].to_pylist(),
+            g["TIPO_RECURSO_NOMBRE"].to_pylist()):
+        x = acc[(cui, int(anio), prov, dist)]
+        x[0] += monto or 0.0
+        if tipo:
+            x[1].add(tipo.strip())
+        # el nombre del mes mas reciente: el MEF a veces lo corrige en el año
+        if (int(anio), int(mes or 0)) >= x[2]:
+            x[2], x[3] = (int(anio), int(mes or 0)), nom
+    claves = sorted(acc, key=lambda k: (k[1], k[2] or "", k[3] or "", k[0]))
+    montos = [acc[k][0] for k in claves]
+    t = pa.table({
+        "CUI": pa.array([k[0] for k in claves], pa.string()),
+        "NOMBRE_PROYECTO": pa.array([acc[k][3] for k in claves], pa.string()),
+        "PROVINCIA": pa.array([k[2] for k in claves], pa.string()),
+        "DISTRITO": pa.array([k[3] for k in claves], pa.string()),
+        "MONTO_TOTAL": pa.array(montos, pa.float64()),
+        "TIPOS_RECURSO": pa.array([", ".join(sorted(acc[k][1])) for k in claves],
+                                  pa.string()),
+        "AÑO": pa.array([k[1] for k in claves], pa.int64()),
+        "ESTADO_EJECUCION": pa.array(["CON EJECUCIÓN" if m > 0 else "SIN EJECUCIÓN"
+                                      for m in montos], pa.string()),
+    }).replace_schema_metadata(_meta(
+        "proyectos de canon gasifero municipal por CUI, año y distrito; "
+        "MONTO_TOTAL = devengado de RUBRO 18 y TIPO_RECURSO 7/8/M/N, "
+        "NIVEL_GOBIERNO M; ESTADO_EJECUCION = MONTO_TOTAL > 0"))
+    avisar(f"     {len({k[0] for k in claves}):,} proyectos distintos")
+    return _escribir(t, destino, avisar)
 
 
-def _buscar(carpeta, requiere, excluir=()):
-    """Primer .parquet de la carpeta cuyo esquema tenga esas columnas."""
-    import pyarrow.parquet as pq
-    if not carpeta or not os.path.isdir(carpeta):
-        return None
-    for nombre in sorted(os.listdir(carpeta)):
-        if not nombre.endswith(".parquet") or nombre in excluir:
-            continue
-        try:
-            cols = set(pq.read_schema(os.path.join(carpeta, nombre)).names)
-        except Exception:
-            continue
-        if requiere <= cols:
-            return os.path.join(carpeta, nombre)
-    return None
+# ---------------------------------------------------------- canon per capita
+def canon_per_capita(ingreso, poblacion, destino, avisar=print):
+    """Canon gasifero que recibio cada municipalidad, entre su poblacion.
 
+    Solo dinero municipal y sin los saldos del año anterior:
+      ingreso, NIVEL_GOBIERNO 'M', RUBRO 18, TIPO_RECURSO_NOMBRE que contiene
+      'CANON GASIFERO', GENERICA_NOMBRE distinta de SALDOS DE BALANCE;
+      suma de MONTO_RECAUDADO por distrito y año.
 
-def hallar_poblacion(carpeta):
-    """El archivo de poblacion del INEI que haya en la carpeta, si hay."""
-    return _buscar(carpeta, COLS_POBLACION,
-                   excluir={"poblacion_distrital.parquet"})
+    Los saldos de balance son plata de años anteriores que se vuelve a
+    registrar como ingreso: contarlos sumaria dos veces el mismo canon.
+
+    La poblacion se cruza por UBIGEO (8 + provincia + distrito), no por
+    nombre: el INEI y el MEF escriben distinto seis nombres. Donde no hay
+    poblacion de ese año (antes del primer tramo descargado, o un distrito
+    que todavia no existia) la poblacion y el per capita quedan vacios.
+
+    Verificado contra los valores esperados de 2025, en soles por persona:
+    Cusco 286, Wanchaq 130, Santa Ana 1 687, Calca 670.
+    """
+    import pyarrow as pa, pyarrow.parquet as pq, pyarrow.compute as pc
+    import collections
+    avisar = avisar or (lambda *_: None)
+    t = pq.read_table(ingreso, columns=[
+        "ANO_DOC", "NIVEL_GOBIERNO", "RUBRO", "TIPO_RECURSO_NOMBRE",
+        "GENERICA_NOMBRE", "PROVINCIA_EJECUTORA", "DISTRITO_EJECUTORA",
+        "PROVINCIA_EJECUTORA_NOMBRE", "DISTRITO_EJECUTORA_NOMBRE",
+        "MONTO_RECAUDADO"])
+    t = t.filter(pc.and_(
+        pc.and_(pc.equal(t["NIVEL_GOBIERNO"], NIVEL_LOCAL),
+                pc.equal(_codigo_entero(t["RUBRO"]), conjuntos.RUBRO_CANON)),
+        pc.match_substring(pc.fill_null(t["TIPO_RECURSO_NOMBRE"], ""),
+                           "CANON GASIFERO")))
+    t = t.filter(pc.invert(pc.match_substring(
+        pc.fill_null(t["GENERICA_NOMBRE"], ""), "SALDOS DE BALANCE")))
+    avisar(f"     canon gasifero municipal, sin saldos de balance: "
+           f"{t.num_rows:,} filas")
+
+    monto = collections.defaultdict(float)
+    nombres = {}
+    for anio, ub, prov, dist, m in zip(
+            t["ANO_DOC"].to_pylist(), _ubigeo(t).to_pylist(),
+            t["PROVINCIA_EJECUTORA_NOMBRE"].to_pylist(),
+            t["DISTRITO_EJECUTORA_NOMBRE"].to_pylist(),
+            t["MONTO_RECAUDADO"].to_pylist()):
+        monto[(int(anio), ub)] += m or 0.0
+        nombres[ub] = (prov, dist)
+
+    p = pq.read_table(poblacion, columns=["ANIO", "UBIGEO", "POBLACION"])
+    pob = {(int(a), str(u)): v for a, u, v in zip(
+        p["ANIO"].to_pylist(), p["UBIGEO"].to_pylist(),
+        p["POBLACION"].to_pylist())}
+
+    claves = sorted(monto)
+    sin = sum(1 for k in claves if not pob.get(k))
+    filas = []
+    for k in claves:
+        hab = pob.get(k)
+        filas.append((k[0], k[1], nombres[k[1]][0], nombres[k[1]][1],
+                      monto[k], hab, monto[k] / hab if hab else None))
+    out = pa.table({
+        "ANIO": pa.array([f[0] for f in filas], pa.int64()),
+        "UBIGEO": pa.array([f[1] for f in filas], pa.string()),
+        "PROVINCIA": pa.array([f[2] for f in filas], pa.string()),
+        "DISTRITO": pa.array([f[3] for f in filas], pa.string()),
+        "MONTO_CANON": pa.array([f[4] for f in filas], pa.float64()),
+        "POBLACION": pa.array([f[5] for f in filas], pa.float64()),
+        "CANON_PER_CAPITA": pa.array([f[6] for f in filas], pa.float64()),
+    }).replace_schema_metadata(_meta(
+        "canon gasifero municipal por habitante; MONTO_CANON = MONTO_RECAUDADO "
+        "con NIVEL_GOBIERNO M, RUBRO 18, TIPO_RECURSO_NOMBRE con 'CANON "
+        "GASIFERO' y sin GENERICA 'SALDOS DE BALANCE'; POBLACION del INEI "
+        "cruzada por UBIGEO"))
+    if sin:
+        avisar(f"     {sin:,} fila(s) sin poblacion de ese año: per capita vacío")
+    return _escribir(out, destino, avisar)
 
 
 # ------------------------------------------------------------------ el flujo
-# Solo tablas que ALIMENTAN un visual del tablero. Las huerfanas no se generan.
-# El numero es cuantas referencias tiene en los 105 visuales.
+# Solo tablas que usa el informe de Power BI. Las demas no se generan.
+# El numero es cuantas referencias tiene en los 105 visuales (la de la tabla
+# que reemplaza, si es nueva).
 TABLAS = [
     ("banco_inversiones",         0, "Banco de Inversiones (consulta publica)"),
     ("Dim_anio",                 26, "MEF"),
     ("Dim_provincia",            19, "MEF"),
     ("Dim_distrito",             16, "MEF"),
-    ("CUI_Coincidentes",          8, "MEF + Banco de Inversiones"),
     ("ultimos proyectos",         3, "MEF + Banco de Inversiones"),
-    ("panel_distrital",           0, "MEF (reemplaza al indice RENAMU)"),
-    ("poblacion_distrital",       1, "INEI (archivo local)"),
+    ("proyectos_canon",           0, "MEF (reemplaza a Proyectos_Todos)"),
     ("panel_municipal",           1, "MEF (presupuesto municipal)"),
-    ("censo_empleo",              1, "INEI · Censos 2007 y 2017 (REDATAM)"),
+    ("poblacion_distrital",       1, "2007-2017 repositorio, 2018-2026 INEI (gob.pe)"),
+    ("canon_per_capita",         11, "MEF + INEI"),
 ]
+
+# Que necesita cada tabla: los parquet del MEF y otras tablas de esta lista,
+# que se calculan antes en la misma corrida.
+DEPENDE = {
+    "banco_inversiones":   ({"gasto"}, ()),
+    "Dim_anio":            ({"ingreso", "gasto"}, ()),
+    "Dim_provincia":       ({"ingreso", "gasto"}, ()),
+    "Dim_distrito":        ({"ingreso", "gasto"}, ()),
+    "ultimos proyectos":   ({"gasto"}, ("banco_inversiones",)),
+    "proyectos_canon":     ({"gasto"}, ()),
+    "panel_municipal":     ({"gasto"}, ()),
+    "poblacion_distrital": (set(), ()),
+    "canon_per_capita":    ({"ingreso"}, ("poblacion_distrital",)),
+}
+
+
+def que_correr(pedidas=None):
+    """Las tablas a calcular, con sus dependencias, en el orden de TABLAS."""
+    todas = [n for n, _, _ in TABLAS]
+    if not pedidas:
+        return todas
+    quiero = set()
+
+    def agregar(n):
+        if n in quiero:
+            return
+        quiero.add(n)
+        for dep in DEPENDE[n][1]:
+            agregar(dep)
+
+    for n in pedidas:
+        agregar(n)
+    return [n for n in todas if n in quiero]
+
+
+def insumos(pedidas=None):
+    """Los parquet del MEF ('ingreso', 'gasto') que hacen falta."""
+    r = set()
+    for n in que_correr(pedidas):
+        r |= DEPENDE[n][0]
+    return r
 
 
 def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
-           cancelado=None, progreso=None, consultar_banco=True, poblacion=None,
-           consultar_censo=True):
-    """Regenera las tablas derivadas. No descarga nada.
+           cancelado=None, progreso=None, consultar_banco=True, tablas=None,
+           refrescar_banco=False):
+    """Regenera las tablas derivadas desde los parquet del MEF.
 
-    Lee los dos parquet que ya produjo la app y escribe al lado del de gasto,
-    salvo que se diga otra cosa.
+    `tablas`: solo esas (y lo que necesiten); None = todas. Lo unico que sale
+    a la red es el Banco de Inversiones y, la primera vez, los dos
+    archivos de poblacion (repositorio e INEI).
+
+    `refrescar_banco`: vuelve a consultar tambien los proyectos del Banco de
+    Inversiones que pueden haber cambiado (unos 25 minutos). Solo lo pide el
+    boton ACTUALIZAR de esa ficha.
+
+    Si la poblacion no se puede traer, corriendo todas se omiten ella y el
+    canon per capita, con el motivo, y las demas se terminan; si se pidieron
+    tablas concretas, falla.
     """
     from cancelar import revisar
     avisar = avisar or (lambda *_: None)
-    carpeta = carpeta or os.path.dirname(os.path.abspath(gasto))
+    carpeta = carpeta or os.path.dirname(os.path.abspath(gasto or ingreso))
     os.makedirs(carpeta, exist_ok=True)
+    elegidas = que_correr(tablas)
+    faltan = [n for n, r in (("ingreso", ingreso), ("gasto", gasto))
+              if n in insumos(tablas) and not (r and os.path.exists(r))]
+    if faltan:
+        raise RuntimeError("Falta generar " + " y ".join(faltan) + ": las "
+                           "tablas pedidas se calculan a partir de su parquet.")
 
     def marcar(n, estado, detalle=""):
         if paso:
@@ -620,17 +621,13 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
     def ruta(nombre):
         return os.path.join(carpeta, nombre + ".parquet")
 
-    # El Banco de Inversiones va PRIMERO porque las dos ultimas tablas lo
-    # consumen. La primera vez son ~20.000 consultas, cerca de hora y media;
-    # despues solo los CUI nuevos del mes.
+    # El Banco de Inversiones va PRIMERO porque «ultimos proyectos» lo
+    # consume. La primera vez son ~20.000 consultas, unos 40 minutos; despues
+    # solo los CUI nuevos del mes, salvo con refrescar_banco.
     # consultar_banco decide si se SALE A PREGUNTAR, no si se usa el archivo.
     # Si ya esta en la carpeta de corridas anteriores, se usa igual.
     if not banco:
         banco = ruta("banco_inversiones")
-    if poblacion is None:
-        poblacion = hallar_poblacion(carpeta)
-        if poblacion:
-            avisar(f"     poblacion del INEI: {os.path.basename(poblacion)}")
 
     def traer_banco():
         import banco as bi
@@ -643,11 +640,17 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
             t["PRODUCTO_PROYECTO"].combine_chunks()).to_pylist()
             if v and str(v).startswith(conjuntos.PREFIJO_PROYECTO))
         avisar(f"     {len(cuis):,} CUI de proyecto en el gasto")
-        bi.traer(cuis, banco, avisar=avisar, progreso=progreso,
-                 cancelado=cancelado)
+        r = bi.traer(cuis, banco, avisar=avisar, progreso=progreso,
+                     cancelado=cancelado, refrescar=refrescar_banco)
+        if refrescar_banco and r["fallidos"]:
+            avisos.append(
+                f"banco_inversiones: {tema.miles(r['fallidos'])} proyecto(s) "
+                f"no se pudieron actualizar; conservan el dato que tenían."
+                + ("" if r["completa"] else " La actualización quedó sin "
+                   "completar: ACTUALIZAR sigue con los que faltan."))
         return pq.read_table(banco)
 
-    hechas, omitidas = [], []
+    hechas, omitidas, avisos = [], {}, []
     trabajos = [
         ("banco_inversiones", traer_banco),
         ("Dim_anio",         lambda: dim_anio(ingreso, gasto, ruta("Dim_anio"),
@@ -656,36 +659,40 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
                                                    ruta("Dim_provincia"), avisar=avisar)),
         ("Dim_distrito",     lambda: dim_distrito(ingreso, gasto,
                                                   ruta("Dim_distrito"), avisar=avisar)),
-        ("CUI_Coincidentes", lambda: cui_coincidentes(gasto, banco,
-                                                      ruta("CUI_Coincidentes"),
-                                                      avisar=avisar)),
         ("ultimos proyectos", lambda: ultimos_proyectos(gasto,
                                                         ruta("ultimos proyectos"),
                                                         banco=banco, avisar=avisar)),
-        ("panel_distrital",  lambda: panel_distrital(gasto,
-                                                     ruta("panel_distrital"),
+        ("proyectos_canon",  lambda: proyectos_canon(gasto, ruta("proyectos_canon"),
                                                      avisar=avisar)),
         ("panel_municipal",  lambda: panel_municipal(gasto,
                                                      ruta("panel_municipal"),
                                                      avisar=avisar)),
-        ("censo_empleo", lambda: (
-            __import__("censo").traer(ruta("censo_empleo"), avisar=avisar,
-                                      cancelado=cancelado)
-            if consultar_censo else
-            avisar("     se omite: solo se consulta si se pide."))),
-        ("poblacion_distrital", lambda: (
-            poblacion_distrital(poblacion, ruta("poblacion_distrital"),
-                                avisar=avisar)
-            if poblacion and os.path.exists(poblacion) else
-            avisar("     se omite: falta el archivo de poblacion del INEI."))),
+        ("poblacion_distrital", lambda: __import__("poblacion").construir(
+            ruta("poblacion_distrital"), os.path.join(carpeta, "crudos"),
+            avisar=avisar, cancelado=cancelado)),
+        ("canon_per_capita", lambda: canon_per_capita(
+            ingreso, ruta("poblacion_distrital"), ruta("canon_per_capita"),
+            avisar=avisar)),
     ]
-    for i, (nombre, hacer) in enumerate(trabajos, 1):
+    numero = {n: i for i, (n, _, _) in enumerate(TABLAS, 1)}
+    trabajos = [(n, h) for n, h in trabajos if n in elegidas]
+    for k, (nombre, hacer) in enumerate(trabajos, 1):
         revisar(cancelado)
+        i = numero[nombre]
         marcar(i, "curso", nombre)
-        avisar(f"{i}/{len(trabajos)}  {nombre}")
-        t = hacer()
+        avisar(f"{k}/{len(trabajos)}  {nombre}")
+        if nombre == "canon_per_capita" and "poblacion_distrital" in omitidas:
+            t, motivo = None, "necesita poblacion_distrital, que se omitió"
+        else:
+            try:
+                t, motivo = hacer(), "no se consultó la fuente"
+            except RuntimeError as e:
+                if tablas or nombre != "poblacion_distrital":
+                    raise
+                t, motivo = None, str(e)
         if t is None:
-            omitidas.append(nombre)
+            omitidas[nombre] = motivo
+            avisar(f"     OMITIDA: {motivo}")
             marcar(i, "hecho", "omitida")
         else:
             hechas.append((nombre, t.num_rows))
@@ -693,13 +700,17 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
     # El diccionario se escribe SIEMPRE, aunque alguna tabla se haya omitido:
     # tambien sirve saber que existe y por que falta.
     import documentar
-    documentar.escribir(carpeta, dict(hechas), avisar=avisar)
+    documentar.escribir(carpeta, avisar=avisar)
 
     avisar("")
-    avisar(f"Listo: {len(hechas)} tabla(s) en {carpeta}")
-    if omitidas:
-        avisar(f"Omitidas por falta de fuente: {', '.join(omitidas)}")
-    return {"carpeta": carpeta, "hechas": hechas, "omitidas": omitidas,
+    avisar(f"{'Incompleto' if omitidas or avisos else 'Listo'}: {len(hechas)} tabla(s) "
+           f"en {carpeta}")
+    for nombre, motivo in omitidas.items():
+        avisar(f"Omitida, no se actualizó: {nombre} ({motivo})")
+    for a in avisos:
+        avisar(a)
+    return {"carpeta": carpeta, "hechas": hechas,
+            "omitidas": list(omitidas.items()), "avisos": avisos,
             "filas": sum(n for _, n in hechas)}
 
 
@@ -725,13 +736,6 @@ def _cli():
             print("faltan --ingreso y --gasto", file=sys.stderr)
             return 2
         correr(ing, gas, opcion("--carpeta"), opcion("--banco"))
-        return 0
-    if args[0] == "panel":
-        gas = opcion("--gasto")
-        if not gas:
-            print("falta --gasto", file=sys.stderr)
-            return 2
-        panel_distrital(gas, opcion("--destino", "panel_distrital.parquet"))
         return 0
     if args[0] == "devengado":
         gasto = opcion("--gasto")

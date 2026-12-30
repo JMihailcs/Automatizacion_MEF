@@ -511,6 +511,7 @@ Automatizacion_MEF/
 │   ├── probar_descarga.py       4 pruebas contra un servidor que imita las fallas del MEF
 │   └── probar_actualizacion.py  12 pruebas del buscador de actualizaciones
 ├── datos/
+│   ├── publicados/              las tablas aprobadas para el repositorio (§35.4)
 │   ├── crudos/                  los CSV del MEF tal como vienen (+ .meta.json del corte)
 │   └── procesados/
 │       ├── cusco_ingresos.parquet    <- lo que lee Power BI
@@ -1201,7 +1202,7 @@ Cinco tablas, todas con derivación verificada contra las del tablero:
 | `Dim_anio` | 26 | 18 de 20 (faltan 2007-2008, §17) |
 | `Dim_provincia` | 19 | **13 de 13, conjuntos idénticos** |
 | `Dim_distrito` | 16 | **116 de 116, idénticos** |
-| `CUI_Coincidentes` | 8 | **17 895, idénticos** |
+| `CUI_Coincidentes` | 0 (eran 8) | **17 895, idénticos** |
 | `ultimos proyectos` | 3 | **`MONTO_TOTAL` coincide en 56 550 de 56 550 claves** |
 
 `ultimos proyectos` además **agrega 3 588 filas que la original no tiene, y
@@ -1211,6 +1212,12 @@ canon.
 
 `CUI_Coincidentes` resultó ser la intersección de los CUI del gasto con los
 del Banco de Inversiones: 17 895 de los 25 963 que tiene el gasto.
+
+> **Actualización (§35).** El informe actual ya no carga
+> `CUI_Coincidentes.parquet`: esa tabla es ahora «CUI de proyectos con canon y
+> gasto», calculada dentro de Power BI como INTERSECT de `Gastos
+> MEF[PRODUCTO_PROYECTO]` y `Proyectos con canon gasifero[CUI]`. La app dejó de
+> generarla.
 
 ### 18.3 Cómo se comporta
 
@@ -1321,6 +1328,15 @@ con 4 a la vez son unos 40 minutos. Por eso:
   Si se corta a la mitad, al volver arranca donde iba.
 - **Incremental.** Las corridas siguientes leen el parquet anterior y solo
   piden los CUI nuevos: un puñado al mes, segundos en vez de horas.
+- **Actualizable, solo a pedido.** ACTUALIZAR en la ficha «Banco de
+  Inversiones» de DATOS (`refrescar=True`) vuelve a consultar los CUI que
+  todavía pueden cambiar: todos menos CERRADO, ELIMINADO y DESACTIVADO
+  PERMANENTE. Son unos 15 200 de 25 400, unos 25 minutos (estimado). Su avance
+  va en otro archivo (`.refresco.jsonl`), así que al reanudar no confunde una
+  fila vieja con una refrescada. Un CUI que falla conserva su fila. Con más de
+  1 % de fallas la actualización queda abierta y la siguiente sigue con lo que
+  faltó. La fecha de la última completa va en la metadata del parquet
+  (`refrescado`) y se ve en la ficha.
 - **Hasta 4 consultas a la vez** (`PARALELO`), cada una con pausa de 0,25 s
   después de responder, y 4 intentos por CUI con espera creciente. No es un
   sitio que convenga castigar, así que el ritmo se adapta solo: cada error
@@ -1329,11 +1345,11 @@ con 4 a la vez son unos 40 minutos. Por eso:
   escribe el `.jsonl`, así que las líneas nunca se mezclan; al cancelar, lo
   que estaba en vuelo se descarta y se vuelve a pedir la próxima vez.
   Cubierto por `pruebas/probar_banco.py`, sin salir a la red.
-- `reconsultar_no_registrados=True` vuelve a mirar los que no estaban, porque
-  un proyecto puede entrar al Banco después.
+- Los NO REGISTRADO también se vuelven a mirar al actualizar, porque un
+  proyecto puede entrar al Banco después.
 
-Quedó como el paso 1 de la pestaña de derivadas, antes de las dos tablas que
-lo consumen, con el anillo de progreso contando CUI en vez de bytes.
+Quedó como el paso 1 de la pestaña de derivadas, antes de `ultimos proyectos`,
+que lo consume, con el anillo de progreso contando CUI en vez de bytes.
 
 ---
 
@@ -2323,3 +2339,90 @@ unos 10 segundos. Antes de publicar se corrigieron cuatro cosas:
    lo que se escribe. Una respuesta incompleta no se guarda.
 4. **El catálogo prometía un corte formal/informal y el censo 2025**, que la
    tabla no trae (§33.1 y §33.4).
+
+---
+
+## 35. Nada a mano: el botón de DATOS y las tablas que usa el informe
+
+Pedido: que nadie traiga archivos a mano. Cada ficha de DATOS tiene un solo
+botón, según la carpeta elegida: **DESCARGAR** si el archivo no está,
+**ACTUALIZAR** si está y la fuente puede cambiar, y **ningún botón** si está y
+es un dato cerrado. Un dato cerrado solo cuenta como «está» si es el archivo
+revisado: las dos tablas del repositorio se comparan por SHA-256, y
+`poblacion_distrital.parquet` lleva en su metadata (`version_fuentes`) las
+huellas de los archivos con que se armó. Así la copia que dejó la v1.6.1, con
+el mismo nombre y el 2016 multiplicado por 10, vuelve a mostrar DESCARGAR.
+Las tablas calculadas siguen la misma regla: DESCARGAR
+baja los parquet del MEF que falten y calcula solo esa tabla y lo que necesite
+(`derivadas.que_correr`). El catálogo queda en las 14 tablas que usa el
+informe de Power BI; NBI, pobreza, luminosidad, centros poblados, Lorenz,
+ficha técnica, censo de empleo y CUI_Coincidentes salen, y estos dos últimos
+ya no se generan. Su código se retiró, junto con el de `panel_distrital` (§22)
+y el lector de la copia de población (§24): `censo.py`, `cui_coincidentes`,
+`panel_distrital`, `hallar_poblacion` y `derivadas.poblacion_distrital` ya no
+existen, aunque las secciones anteriores los nombren. Tampoco se buscan ya
+insumos dejados en la carpeta (§25.3).
+
+### 35.1 Población: del INEI, con huella
+
+El cuadro 2018-2026 de gob.pe (publicación 6894980) se comparó con la copia
+del Observatorio (`poblacion_inei.parquet`): 1 149 de 1 161 celdas de Cusco
+iguales; las 12 restantes son los cuatro distritos creados en 2021, que el
+INEI marca «Distrito creado en 2021» y la copia ponía en 0. Ahora la tabla
+sale de ese cuadro, verificado por SHA-256, cruzado por ubigeo y con los
+nombres del MEF (los seis que el INEI escribe distinto coinciden con
+`Dim_distrito` y `Dim_provincia` después de normalizar).
+
+2007-2017 no tiene un archivo oficial descargable: el INEI publica 2007-2015
+solo en PDF (Boletín Especial N° 18) y no se halló un archivo oficial para
+2016 y 2017. Con aprobación, ese tramo se publicó en el repositorio
+(`datos/publicados/poblacion_inei_2007_2017.parquet`: provincias y distritos
+de Cusco, ubigeo, nombres, año y población) y la app lo baja con su huella,
+como segunda entrada de `poblacion.FUENTES`. Si falta uno de los dos tramos,
+o un año, la tabla no se escribe: corriendo todas las derivadas se omiten ella
+y el canon per cápita, con el motivo, y las demás se terminan; si se pidió una
+de esas dos, la corrida falla. En los dos casos el archivo anterior queda como
+estaba. Sale de la copia del Observatorio:
+
+- 2007-2015 coincide con el Boletín N° 18: los 1 089 valores de sus 13
+  provincias y 108 distritos se compararon con el texto del PDF, fila por
+  fila. Los 8 distritos que el boletín no trae figuran vacíos.
+- 2016 es el promedio de 2015 y 2017: una estimación, no una cifra del INEI.
+  Donde el promedio terminaba en ,5 la copia perdió el punto: 54 distritos y
+  6 provincias valían 10 veces lo debido. Se arregló celda por celda con esa
+  evidencia antes de publicar (solo donde 2016 = 10 × promedio y el promedio
+  termina en ,5), nunca dividiendo en bloque.
+- Solo hay 2016 donde 2015 y 2017 tienen dato. Inkawasi, Villa Virgen, Villa
+  Kintiarina y Megantoni no tienen 2015, y la copia promediaba con ese 0: les
+  daba la mitad de 2017 y duplicaba el canon per cápita. Su 2016 figura con 0
+  en la tabla publicada, que la app lee como vacío.
+- 2017 viene de la copia; no se localizó su fuente oficial.
+
+Con los dos tramos, el canon per cápita cubre desde 2009 y los valores de
+2025 no cambian.
+
+### 35.2 Canon per cápita, solo municipal y sin saldos
+
+Ingreso, `NIVEL_GOBIERNO` M, rubro 18, tipo de recurso con «CANON GASIFERO»,
+sin la genérica SALDOS DE BALANCE, entre la población del INEI. 2025: Cusco
+286, Wanchaq 130, Santa Ana 1 687, Calca 670 soles por persona, los valores
+esperados. Con el monto de todas las entidades del distrito, Wanchaq, Cusco y
+Santa Ana salían inflados por el Gobierno Regional, COPESCO y universidades.
+
+### 35.3 Proyectos con canon por distrito
+
+Reemplaza a «Proyectos_Todos (CON CONTEO EJECUTADO». Regla: gasto, rubro 18,
+tipos 7/8/M/N, `NIVEL_GOBIERNO` M, CUI que empieza en 2, por (CUI, año,
+provincia, distrito). Contra la copia (2012-2025): las mismas 54 915 claves,
+TIPOS_RECURSO igual en todas, MONTO_TOTAL igual al céntimo en 54 625
+(99,47 %). Las 290 restantes difieren poco y se concentran en 2024 (105) y
+2013 (63), lo que es consistente con meses que el MEF revisó después. Los 4 285 nombres distintos son
+caracteres mal codificados en la copia.
+
+### 35.4 Las tablas sin fuente pública descargable
+
+«Empleo formal e informal por distrito», el índice RENAMU de transparencia y
+la población 2007-2017 (§35.1) son agregados por distrito (y provincia) y
+año, sin datos de personas. Son las únicas tres tablas de datos aprobadas
+para el repositorio (`datos/publicados/`); la app las baja de ahí y rechaza
+un archivo cuya huella no sea la revisada.
