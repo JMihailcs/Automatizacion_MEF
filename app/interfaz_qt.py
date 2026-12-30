@@ -30,8 +30,8 @@ from panel_datos import PanelDatos
 from panel_metodo import PanelMetodo
 from stepper import Stepper
 
-# La pestana de derivadas no descarga nada: sus nodos son las tablas que
-# escribe, en orden. Ver derivadas.TABLAS.
+# Los nodos de la pestana de derivadas son las tablas que escribe, en orden.
+# Ver derivadas.TABLAS.
 CLAVE_DERIVADAS = "derivadas"
 PASOS_DERIVADAS = [
     ("BANCO INV.",  "consulta pública"),
@@ -84,7 +84,7 @@ class Trabajador(QThread):
 
 
 class TrabajadorDerivadas(QThread):
-    """Regenera las tablas derivadas. No descarga: lee los parquet ya hechos."""
+    """Regenera las tablas derivadas. Que sale a la red: ver derivadas.correr."""
     log = Signal(str)
     paso = Signal(int, str, str)
     progreso = Signal(object, object)
@@ -790,7 +790,7 @@ class Ventana(QWidget):
         self._aplicar_conjunto()
 
     def _aplicar_derivadas(self):
-        """La pestana que no descarga. Sin periodo y sin metricas de montos:
+        """La pestana de derivadas. Sin periodo y sin metricas de montos:
         lo que produce son tablas de apoyo, no cifras de control."""
         self.periodo.setVisible(False)
         self.lbl_periodo.setVisible(False)

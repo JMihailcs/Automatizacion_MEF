@@ -511,6 +511,7 @@ Automatizacion_MEF/
 │   ├── probar_descarga.py       4 pruebas contra un servidor que imita las fallas del MEF
 │   └── probar_actualizacion.py  12 pruebas del buscador de actualizaciones
 ├── datos/
+│   ├── publicados/              las tablas aprobadas para el repositorio (§35.4)
 │   ├── crudos/                  los CSV del MEF tal como vienen (+ .meta.json del corte)
 │   └── procesados/
 │       ├── cusco_ingresos.parquet    <- lo que lee Power BI
@@ -1347,8 +1348,8 @@ con 4 a la vez son unos 40 minutos. Por eso:
 - Los NO REGISTRADO también se vuelven a mirar al actualizar, porque un
   proyecto puede entrar al Banco después.
 
-Quedó como el paso 1 de la pestaña de derivadas, antes de las dos tablas que
-lo consumen, con el anillo de progreso contando CUI en vez de bytes.
+Quedó como el paso 1 de la pestaña de derivadas, antes de `ultimos proyectos`,
+que lo consume, con el anillo de progreso contando CUI en vez de bytes.
 
 ---
 
@@ -2359,7 +2360,8 @@ ficha técnica, censo de empleo y CUI_Coincidentes salen, y estos dos últimos
 ya no se generan. Su código se retiró, junto con el de `panel_distrital` (§22)
 y el lector de la copia de población (§24): `censo.py`, `cui_coincidentes`,
 `panel_distrital`, `hallar_poblacion` y `derivadas.poblacion_distrital` ya no
-existen, aunque las secciones anteriores los nombren.
+existen, aunque las secciones anteriores los nombren. Tampoco se buscan ya
+insumos dejados en la carpeta (§25.3).
 
 ### 35.1 Población: del INEI, con huella
 
