@@ -587,12 +587,17 @@ def insumos(pedidas=None):
 
 
 def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
-           cancelado=None, progreso=None, consultar_banco=True, tablas=None):
+           cancelado=None, progreso=None, consultar_banco=True, tablas=None,
+           refrescar_banco=False):
     """Regenera las tablas derivadas desde los parquet del MEF.
 
     `tablas`: solo esas (y lo que necesiten); None = todas. Lo unico que sale
     a la red es el Banco de Inversiones y, la primera vez, los dos
     archivos de poblacion (repositorio e INEI).
+
+    `refrescar_banco`: vuelve a consultar tambien los proyectos del Banco de
+    Inversiones que pueden haber cambiado (unos 25 minutos). Solo lo pide el
+    boton ACTUALIZAR de esa ficha.
 
     Si la poblacion no se puede traer, corriendo todas se omiten ella y el
     canon per capita, con el motivo, y las demas se terminan; si se pidieron
@@ -617,8 +622,8 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
         return os.path.join(carpeta, nombre + ".parquet")
 
     # El Banco de Inversiones va PRIMERO porque «ultimos proyectos» lo
-    # consume. La primera vez son ~20.000 consultas, cerca de hora y media;
-    # despues solo los CUI nuevos del mes.
+    # consume. La primera vez son ~20.000 consultas, unos 40 minutos; despues
+    # solo los CUI nuevos del mes, salvo con refrescar_banco.
     # consultar_banco decide si se SALE A PREGUNTAR, no si se usa el archivo.
     # Si ya esta en la carpeta de corridas anteriores, se usa igual.
     if not banco:
@@ -635,11 +640,17 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
             t["PRODUCTO_PROYECTO"].combine_chunks()).to_pylist()
             if v and str(v).startswith(conjuntos.PREFIJO_PROYECTO))
         avisar(f"     {len(cuis):,} CUI de proyecto en el gasto")
-        bi.traer(cuis, banco, avisar=avisar, progreso=progreso,
-                 cancelado=cancelado)
+        r = bi.traer(cuis, banco, avisar=avisar, progreso=progreso,
+                     cancelado=cancelado, refrescar=refrescar_banco)
+        if refrescar_banco and r["fallidos"]:
+            avisos.append(
+                f"banco_inversiones: {tema.miles(r['fallidos'])} proyecto(s) "
+                f"no se pudieron actualizar; conservan el dato que tenían."
+                + ("" if r["completa"] else " La actualización quedó sin "
+                   "completar: ACTUALIZAR sigue con los que faltan."))
         return pq.read_table(banco)
 
-    hechas, omitidas = [], {}
+    hechas, omitidas, avisos = [], {}, []
     trabajos = [
         ("banco_inversiones", traer_banco),
         ("Dim_anio",         lambda: dim_anio(ingreso, gasto, ruta("Dim_anio"),
@@ -692,12 +703,14 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
     documentar.escribir(carpeta, avisar=avisar)
 
     avisar("")
-    avisar(f"{'Incompleto' if omitidas else 'Listo'}: {len(hechas)} tabla(s) "
+    avisar(f"{'Incompleto' if omitidas or avisos else 'Listo'}: {len(hechas)} tabla(s) "
            f"en {carpeta}")
     for nombre, motivo in omitidas.items():
         avisar(f"Omitida, no se actualizó: {nombre} ({motivo})")
+    for a in avisos:
+        avisar(a)
     return {"carpeta": carpeta, "hechas": hechas,
-            "omitidas": list(omitidas.items()),
+            "omitidas": list(omitidas.items()), "avisos": avisos,
             "filas": sum(n for _, n in hechas)}
 
 

@@ -1327,6 +1327,15 @@ con 4 a la vez son unos 40 minutos. Por eso:
   Si se corta a la mitad, al volver arranca donde iba.
 - **Incremental.** Las corridas siguientes leen el parquet anterior y solo
   piden los CUI nuevos: un puñado al mes, segundos en vez de horas.
+- **Actualizable, solo a pedido.** ACTUALIZAR en la ficha «Banco de
+  Inversiones» de DATOS (`refrescar=True`) vuelve a consultar los CUI que
+  todavía pueden cambiar: todos menos CERRADO, ELIMINADO y DESACTIVADO
+  PERMANENTE. Son unos 15 200 de 25 400, unos 25 minutos (estimado). Su avance
+  va en otro archivo (`.refresco.jsonl`), así que al reanudar no confunde una
+  fila vieja con una refrescada. Un CUI que falla conserva su fila. Con más de
+  1 % de fallas la actualización queda abierta y la siguiente sigue con lo que
+  faltó. La fecha de la última completa va en la metadata del parquet
+  (`refrescado`) y se ve en la ficha.
 - **Hasta 4 consultas a la vez** (`PARALELO`), cada una con pausa de 0,25 s
   después de responder, y 4 intentos por CUI con espera creciente. No es un
   sitio que convenga castigar, así que el ritmo se adapta solo: cada error
@@ -1335,8 +1344,8 @@ con 4 a la vez son unos 40 minutos. Por eso:
   escribe el `.jsonl`, así que las líneas nunca se mezclan; al cancelar, lo
   que estaba en vuelo se descarta y se vuelve a pedir la próxima vez.
   Cubierto por `pruebas/probar_banco.py`, sin salir a la red.
-- `reconsultar_no_registrados=True` vuelve a mirar los que no estaban, porque
-  un proyecto puede entrar al Banco después.
+- Los NO REGISTRADO también se vuelven a mirar al actualizar, porque un
+  proyecto puede entrar al Banco después.
 
 Quedó como el paso 1 de la pestaña de derivadas, antes de las dos tablas que
 lo consumen, con el anillo de progreso contando CUI en vez de bytes.

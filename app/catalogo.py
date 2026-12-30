@@ -382,8 +382,10 @@ TODOS = [
          fuente="MEF · Consulta pública del Banco de Inversiones",
          url="https://ofi5.mef.gob.pe/invierte/consultapublica/consultainversiones",
          metodo="Se consulta la ficha de cada CUI que aparece en el gasto de "
-                "Cusco, uno por uno. Las veces siguientes solo se piden los "
-                "CUI nuevos.",
+                "Cusco, uno por uno. ACTUALIZAR, en esta ficha, vuelve a "
+                "consultar los que todavía pueden cambiar y suma los nuevos; "
+                "no repite los CERRADO, ELIMINADO ni DESACTIVADO PERMANENTE. "
+                "Las demás corridas solo piden los CUI nuevos.",
          obtener=POR_CALCULO,
          unidad="un proyecto (código único de inversión)",
          periodo="todos los proyectos que aparecen en el gasto de Cusco",
@@ -394,7 +396,8 @@ TODOS = [
              "¿Cuántos proyectos con presupuesto están desactivados o cerrados?"],
          campos=[
              ("CUI", "texto", "código único de inversión"),
-             ("ESTADO", "texto", "ACTIVO, CERRADO, DESACTIVADO, NO REGISTRADO"),
+             ("ESTADO", "texto", "ACTIVO, CERRADO, ELIMINADO, DESACTIVADO TEMPORAL "
+                                 "o PERMANENTE, NO REGISTRADO"),
              ("SITUACION", "texto", "VIABLE, APROBADO, EN FORMULACIÓN…"),
              ("TIPO_FORMATO", "texto", "PROYECTO, IOARR o PROGRAMA"),
              ("COSTO_VIABLE", "soles", "monto con el que se declaró viable"),
@@ -406,6 +409,10 @@ TODOS = [
              "La primera descarga tarda unos 40 minutos: son unas 20 000 "
              "consultas, una por proyecto, hasta 4 a la vez. Se puede cortar y "
              "seguir después.",
+             "ACTUALIZAR tarda unos 25 minutos (es una estimación) y también "
+             "se puede cortar y seguir. Entre una actualización completa y la "
+             "siguiente, el estado y los costos son los de la última vez que "
+             "se consultó cada proyecto.",
          ]),
 
     Dato("ultimos proyectos", "Proyectos de canon gasífero",
@@ -438,6 +445,9 @@ TODOS = [
              "`ESTADO_EJECUCION` es un criterio financiero, no registral: "
              "«sin ejecución» significa que no gastó nada ese año, no que "
              "esté paralizado oficialmente.",
+             "ESTADO, SITUACION y los costos son los que tenía «Banco de "
+             "Inversiones» al calcular esta tabla. Para tenerlos al día, "
+             "actualiza primero esa ficha y después esta.",
              "Un proyecto aparece una vez por año con movimiento. Para el "
              "acumulado hay que sumar sus años.",
              "Trae todos los niveles de gobierno. Para solo municipalidades, "

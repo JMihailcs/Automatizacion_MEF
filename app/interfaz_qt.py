@@ -92,17 +92,20 @@ class TrabajadorDerivadas(QThread):
     fallo = Signal(str)
     cancelado = Signal()
 
-    def __init__(self, ingreso, gasto, carpeta, banco, padre=None, tablas=None):
+    def __init__(self, ingreso, gasto, carpeta, banco, padre=None, tablas=None,
+                 refrescar_banco=False):
         super().__init__(padre)
         self.ingreso, self.gasto = ingreso, gasto
         self.carpeta, self.banco = carpeta, banco
         self.tablas = tablas
+        self.refrescar_banco = refrescar_banco
 
     def run(self):
         try:
             import derivadas
             r = derivadas.correr(self.ingreso, self.gasto, self.carpeta,
                                  banco=self.banco, tablas=self.tablas,
+                                 refrescar_banco=self.refrescar_banco,
                                  avisar=self.log.emit,
                                  paso=lambda n, e, d: self.paso.emit(n, e, d),
                                  progreso=lambda h, t: self.progreso.emit(h, t),
@@ -375,7 +378,7 @@ class Ventana(QWidget):
         self.trabajador = None
         self._cola = []          # lo que pidio el boton de DATOS, en orden
         self._cola_avanzo = False  # ya termino algun paso de esta cola
-        self._tablas = None      # None = todas las derivadas
+        self._pedido = {}        # que derivadas; vacio = todas
         self._ocupantes = set()  # que tiene ocupado el boton de DATOS
         self.nueva = None
 
@@ -624,6 +627,8 @@ class Ventana(QWidget):
         - una tabla calculada: primero los parquet del MEF que necesite
           (los que falten; con ACTUALIZAR, todos, porque la fuente puede
           haber cambiado), despues solo esa tabla y sus dependencias.
+          ACTUALIZAR en el Banco de Inversiones es lo unico que vuelve a
+          consultar los proyectos ya descargados.
         - una tabla del repositorio: se baja ahi mismo, sin cambiar de
           pantalla.
         """
@@ -638,15 +643,18 @@ class Ventana(QWidget):
             self._bajar_publicada(d)
             return
         if d.obtener in (catalogo.POR_INGRESO, catalogo.POR_GASTO):
-            cola = [(d.obtener, None)]
+            cola = [(d.obtener, {})]
         else:
             cola = []
             for c in ("ingreso", "gasto"):
                 if c in derivadas.insumos([d.clave]) and (
                         accion == catalogo.ACTUALIZAR
                         or not os.path.exists(flujo.ruta_parquet(c, self.cfg))):
-                    cola.append((c, None))
-            cola.append((CLAVE_DERIVADAS, [d.clave]))
+                    cola.append((c, {}))
+            pedido = {"tablas": [d.clave]}
+            if d.clave == "banco_inversiones" and accion == catalogo.ACTUALIZAR:
+                pedido["refrescar_banco"] = True
+            cola.append((CLAVE_DERIVADAS, pedido))
         self._cola = cola
         self._cola_avanzo = False
         self.ir_a("auto")
@@ -660,9 +668,9 @@ class Ventana(QWidget):
         # seguir cerrandose, y arrancar() no arranca si lo ve vivo
         if self.trabajador is not None:
             self.trabajador.wait(10000)
-        clave, tablas = self._cola.pop(0)
+        clave, pedido = self._cola.pop(0)
         self._cambiar_conjunto(clave)
-        self._tablas = tablas
+        self._pedido = pedido
         self.arrancar()
         return True
 
@@ -1116,7 +1124,7 @@ class Ventana(QWidget):
             ing = flujo.ruta_parquet("ingreso", self.cfg)
             gas = flujo.ruta_parquet("gasto", self.cfg)
             faltan = [n for n, r in (("ingreso", ing), ("gasto", gas))
-                      if n in derivadas.insumos(self._tablas)
+                      if n in derivadas.insumos(self._pedido.get("tablas"))
                       and not os.path.exists(r)]
             if faltan:
                 self._mal("Falta generar " + " y ".join(faltan) +
@@ -1125,7 +1133,7 @@ class Ventana(QWidget):
                 return
             self.trabajador = TrabajadorDerivadas(
                 ing, gas, flujo.carpeta_salida(self.cfg), None, self,
-                tablas=self._tablas)
+                **self._pedido)
             self.trabajador.progreso.connect(self._avance_banco)
         else:
             self.trabajador = Trabajador(flujo.ruta_parquet(self.conjunto.clave, self.cfg),
@@ -1181,7 +1189,7 @@ class Ventana(QWidget):
     def _bien(self, r):
         self._soltar()
         self.barra.hide()
-        self._tablas = None
+        self._pedido = {}
         # lo que cambio en la carpeta cambia los botones de DATOS
         self._cola_avanzo = bool(self._cola)
         self._ocupar_datos("automatizacion", bool(self._cola))
@@ -1193,18 +1201,20 @@ class Ventana(QWidget):
             self.m_filas.poner(str(len(r["hechas"])))
             pie = f"{len(r['hechas'])} TABLA(S) · {tema.miles(r['filas'])} FILAS"
             omitidas = r["omitidas"]
+            avisos = [f"{n}: {motivo}" for n, motivo in omitidas] + r["avisos"]
             if omitidas:
                 pie += " · OMITIDAS: " + ", ".join(n for n, _ in omitidas)
-            self.lbl_estado.setText("INCOMPLETO" if omitidas else "LISTO")
+            elif avisos:
+                pie += " · CON PROYECTOS SIN ACTUALIZAR"
+            self.lbl_estado.setText("INCOMPLETO" if avisos else "LISTO")
             self.lbl_estado.setStyleSheet(
-                f"color:{tema.AVISO if omitidas else tema.OK};")
+                f"color:{tema.AVISO if avisos else tema.OK};")
             self.pie_res.setText(pie)
             self.pie_res.setStyleSheet(
-                f"color:{tema.AVISO if omitidas else tema.TINTA};")
-            if omitidas:
-                QMessageBox.warning(
-                    self, "Algunas tablas no se actualizaron",
-                    "\n\n".join(f"{n}: {motivo}" for n, motivo in omitidas))
+                f"color:{tema.AVISO if avisos else tema.TINTA};")
+            if avisos:
+                QMessageBox.warning(self, "No todo se actualizó",
+                                    "\n\n".join(avisos))
             return
         self.m_pia.poner(tema.miles(r["pia"]))
         self.m_pim.poner(tema.miles(r["pim_vigente"]))
@@ -1228,7 +1238,7 @@ class Ventana(QWidget):
 
     def _cancelado(self):
         """Cancelar no es fallar: no se grita, y lo bajado queda para reanudar."""
-        self._cola, self._tablas = [], None
+        self._cola, self._pedido = [], {}
         self._cola_avanzo = False
         self._ocupar_datos("automatizacion", False)
         self._soltar()
@@ -1258,7 +1268,7 @@ class Ventana(QWidget):
         evento.accept()
 
     def _mal(self, msg):
-        self._cola, self._tablas = [], None
+        self._cola, self._pedido = [], {}
         self._ocupar_datos("automatizacion", False)
         self.datos.refrescar()
         self._soltar()

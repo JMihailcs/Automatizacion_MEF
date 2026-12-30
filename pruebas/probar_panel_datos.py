@@ -48,6 +48,7 @@ class TrabajadorFalso(QThread):
     creados = []
 
     def __init__(self, *args, **kw):
+        self.pedido = kw
         super().__init__(next(a for a in args
                               if isinstance(a, interfaz_qt.Ventana)))
         self.seguir = threading.Event()
@@ -86,7 +87,7 @@ def probar_ventana(app, tmp):
     interfaz_qt.Ventana._buscar_actualizacion = lambda *_: None
     hilos = TrabajadorFalso.creados
     derivadas_ok = {"hechas": [("canon_per_capita", 1)], "filas": 1,
-                    "omitidas": []}
+                    "omitidas": [], "avisos": []}
     v = interfaz_qt.Ventana()
     try:
         boton = v.datos.btn_act
@@ -134,7 +135,8 @@ def probar_ventana(app, tmp):
         v.arrancar()
         terminar(app, hilos[-1], "listo", {
             "hechas": [("Dim_anio", 1)], "filas": 1,
-            "omitidas": [("poblacion_distrital", "no hay red")]})
+            "omitidas": [("poblacion_distrital", "no hay red")],
+            "avisos": []})
         ok(v.lbl_estado.text() != "LISTO"
            and "poblacion_distrital" in v.pie_res.text()
            and avisos == ["poblacion_distrital: no hay red"],
@@ -155,6 +157,33 @@ def probar_ventana(app, tmp):
                and v.pie_res.text() != intacto,
                f"{clave}: ingreso ya se reemplazó y falla {segundo}: el pie "
                f"no dice que no se toco nada")
+
+        def pedido_de(clave):
+            v.datos.elegir(clave)
+            boton.click()
+            while v._cola:
+                terminar(app, hilos[-1], "listo", mef_ok)
+            pedido = hilos[-1].pedido
+            terminar(app, hilos[-1], "cancelado")
+            return pedido
+
+        ok(pedido_de("banco_inversiones") == {"tablas": ["banco_inversiones"]},
+           "DESCARGAR el Banco no pide refrescar")
+        for clave in ("banco_inversiones", "ultimos proyectos"):
+            pq.write_table(pa.table({"CUI": ["2001"]}),
+                           os.path.join(salida, clave + ".parquet"))
+        ok(pedido_de("banco_inversiones") ==
+           {"tablas": ["banco_inversiones"], "refrescar_banco": True},
+           "ACTUALIZAR en la ficha del Banco si lo pide")
+        ok(pedido_de("ultimos proyectos") == {"tablas": ["ultimos proyectos"]},
+           "ACTUALIZAR en otra ficha no refresca el Banco")
+        v._cambiar_conjunto(interfaz_qt.CLAVE_DERIVADAS)
+        v.arrancar()
+        ok(hilos[-1].pedido == {}, "ni la corrida completa de derivadas")
+        avisos.clear()
+        terminar(app, hilos[-1], "listo", dict(derivadas_ok, avisos=["3 no"]))
+        ok(v.lbl_estado.text() == "INCOMPLETO" and avisos == ["3 no"],
+           "si hubo proyectos sin actualizar, el cierre lo dice")
 
         v._cambiar_conjunto("ingreso")
         v.arrancar()
@@ -314,6 +343,23 @@ def main():
         panel.refrescar()
         ok(boton() == "DESCARGAR",
            "si se armo con otros archivos de origen: DESCARGAR")
+
+        # --- el Banco: fecha de la ultima actualizacion y cuanto tarda ------
+        panel.elegir("banco_inversiones")
+        ok(boton() == "DESCARGAR"
+           and not any("sin fecha" in t for t in textos(panel)),
+           "el Banco que falta: DESCARGAR, sin hablar de fechas")
+        local = os.path.join(tmp, "banco_inversiones.parquet")
+        poner("banco_inversiones.parquet")
+        panel.refrescar()
+        ok(boton() == "ACTUALIZAR" and "25 MINUTOS" in panel.lbl_nota.text()
+           and any(t.startswith("sin fecha") for t in textos(panel)),
+           "sin fecha guardada lo dice, y avisa cuanto tarda")
+        pq.write_table(pa.table({"a": [1]}).replace_schema_metadata(
+            {"refrescado": "2026-12-30"}), local)
+        panel.refrescar()
+        ok("2026-12-30" in textos(panel),
+           "con fecha, muestra la de la ultima actualizacion completa")
 
         # --- cambiar de carpeta re-evalua -----------------------------------
         with tempfile.TemporaryDirectory(prefix="otra") as otra:

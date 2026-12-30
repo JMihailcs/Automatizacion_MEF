@@ -175,7 +175,9 @@ TODOS = [
              "unos 40 minutos; si el servidor empieza a fallar, la app baja "
              "sola el ritmo. Se puede cortar y seguir: cada respuesta "
              "se guarda apenas llega. Las veces siguientes solo pide los "
-             "proyectos nuevos."),
+             "proyectos nuevos. Para volver a consultar los que pueden haber "
+             "cambiado (unos 25 minutos) está ACTUALIZAR en la ficha «Banco "
+             "de Inversiones» de DATOS."),
             ("2-4 · DIMENSIONES",
              "Años, provincias y distritos distintos que aparecen en ingreso "
              "o gasto. Son tablas de apoyo para que el tablero pueda filtrar."),

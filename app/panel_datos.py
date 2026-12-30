@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
                                QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 from PySide6.QtCore import QUrl
 
+import banco
 import catalogo
 import tema
 
@@ -217,7 +218,7 @@ class Ficha(QWidget):
         self.caja.addWidget(e, 1)
 
     # --------------------------------------------------------------- api
-    def poner(self, dato, filas=None, ruta=None):
+    def poner(self, dato, filas=None, ruta=None, actualizado=None):
         self.dato = dato
         self._limpiar()
         c = self.caja
@@ -247,6 +248,8 @@ class Ficha(QWidget):
                  ("Estado", catalogo.ESTADOS[dato.actualiza][0])]
         if filas is not None:
             datos.insert(2, ("Filas", f"{filas:,}".replace(",", " ")))
+        if actualizado:
+            datos.append(("Última actualización", actualizado))
         if ruta:
             nombre = os.path.basename(ruta)
             if not os.path.exists(ruta):
@@ -471,7 +474,13 @@ class PanelDatos(QWidget):
         for k, b in self.filas.items():
             b.setChecked(k == clave)
         ruta = self._ruta(d)
-        self.ficha.poner(d, catalogo.contar_filas(d, self.carpeta_fn()), ruta)
+        actualizado = None
+        if (d.clave == "banco_inversiones"
+                and catalogo.presente(d, self.carpeta_fn())):
+            actualizado = (banco.ultimo_refresco(ruta) or
+                           "sin fecha: no consta una actualización completa")
+        self.ficha.poner(d, catalogo.contar_filas(d, self.carpeta_fn()), ruta,
+                         actualizado)
         self.desp.verticalScrollBar().setValue(0)
 
         self.btn_fuente.setVisible(bool(d.url))
@@ -494,7 +503,9 @@ class PanelDatos(QWidget):
             else:
                 nota = "NO ESTÁ EN LA CARPETA ELEGIDA"
         elif self.accion == catalogo.ACTUALIZAR:
-            nota = "COMPRUEBA SI LA FUENTE CAMBIÓ"
+            nota = ("VUELVE A CONSULTAR LOS PROYECTOS · UNOS 25 MINUTOS"
+                    if d.clave == "banco_inversiones"
+                    else "COMPRUEBA SI LA FUENTE CAMBIÓ")
         elif d.actualiza == catalogo.EN_PREPARACION:
             nota = "LA DESCARGA AUTOMÁTICA LLEGA EN UNA PRÓXIMA VERSIÓN"
         else:
