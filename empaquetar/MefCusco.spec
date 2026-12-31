@@ -22,7 +22,8 @@ import version  # noqa: E402
 # momento para enterarse. Al agregar un modulo nuevo, agregarlo aqui.
 MIOS = ["actualizar", "banco", "cancelar", "catalogo", "conjuntos",
         "derivadas", "descargar", "documentar", "flujo", "fuentes", "grafico",
-        "metodologia", "panel_datos", "panel_metodo", "poblacion", "procesar",
+        "metodologia", "mtpe", "panel_datos", "panel_metodo", "poblacion",
+        "procesar",
         "registro",
         "rutas", "stepper", "tema", "version", "xlsx"]
 

@@ -155,14 +155,13 @@ se abandonaron o si se pensaban reconectar.
 
 ## Lo que queda sin automatizar
 
-Actualizado con §35 de `PLAN.md`. La población por distrito (2007-2026), el
-canon per cápita y los proyectos con canon por distrito ya los descarga o
-calcula CEE Datos; «Empleo formal e informal por distrito», el índice RENAMU
-de transparencia y la población 2007-2017 se descargan del repositorio,
-porque no tienen un archivo oficial descargable.
+Actualizado con §35 y §36 de `PLAN.md`. La población por distrito
+(2007-2026), el canon per cápita y los proyectos con canon por distrito ya los
+descarga o calcula CEE Datos; «Empleo formal e informal por distrito», el
+índice RENAMU de transparencia y la población 2007-2017 se descargan del
+repositorio, porque no tienen un archivo oficial descargable. `ultimo empleo
+formal` (6 usos) se baja del MTPE, en datosabiertos.gob.pe, con el mismo
+nombre de archivo y las mismas 19 columnas: la tabla del informe se apunta al
+archivo de la carpeta y no cambia nada más.
 
-Queda pendiente:
-
-| Tabla | Usos | Qué falta |
-|---|---|---|
-| `ultimo empleo formal` | 6 | conectar la descarga del MTPE |
+No queda ninguna tabla del informe pendiente de automatizar.

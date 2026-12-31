@@ -48,11 +48,12 @@ def main():
     ok(not fuera & set(catalogo.POR_CLAVE), "las tablas retiradas no figuran")
 
     # --- nadie deja archivos a mano ---------------------------------------
-    ok(set(catalogo.ESTADOS) == {catalogo.AUTOMATICA, catalogo.FIJA,
-                                 catalogo.EN_PREPARACION}
+    ok(set(catalogo.ESTADOS) == {catalogo.AUTOMATICA, catalogo.FIJA}
        and not hasattr(catalogo, "ARCHIVO")
-       and not hasattr(catalogo, "NO_CONECTADA"),
-       "ya no existen «Llega como archivo» ni «No conectada»")
+       and not hasattr(catalogo, "NO_CONECTADA")
+       and not hasattr(catalogo, "EN_PREPARACION"),
+       "ya no existen «Llega como archivo», «No conectada» ni «En "
+       "preparación»")
     textos = []
     for d in catalogo.TODOS:
         textos += [d.que_es, d.fuente, d.metodo, d.periodo, *d.sirve_para,
@@ -62,14 +63,20 @@ def main():
                         r"no conectada|copia cerrada", re.I)
     ok(not [t for t in textos if manual.search(t)],
        "ningun texto pide dejar un archivo en la carpeta")
-    ok(all(d.obtener for d in catalogo.TODOS if d.clave != "mtpe_empleo"),
-       "todas las fichas tienen como obtenerse, salvo el MTPE")
-    ok(catalogo.POR_CLAVE["mtpe_empleo"].obtener is None,
-       "el MTPE no tiene una descarga falsa: se conecta despues")
+    ok(all(d.obtener for d in catalogo.TODOS),
+       "todas las fichas tienen como obtenerse, el MTPE incluido")
+    mtpe_d = catalogo.POR_CLAVE["mtpe_empleo"]
+    ok(mtpe_d.obtener == catalogo.POR_MTPE
+       and mtpe_d.actualiza == catalogo.AUTOMATICA
+       and "datosabiertos.gob.pe" in mtpe_d.url,
+       "el MTPE se baja de datosabiertos.gob.pe y se actualiza")
+    ok(any("DISTINTOS" in c for c in mtpe_d.cuidado)
+       and any("116 GB" in c for c in mtpe_d.cuidado),
+       "la ficha del MTPE avisa como contar empleos y cuanto pesa")
     for d in catalogo.TODOS:
         ok(bool(d.metodo and d.fuente), f"{d.clave}: dice origen y metodo")
     for clave in ("ingreso", "gasto", "banco_inversiones",
-                  "poblacion_distrital"):
+                  "poblacion_distrital", "mtpe_empleo"):
         ok(catalogo.POR_CLAVE[clave].url.startswith("https://"),
            f"{clave}: enlaza a la fuente oficial")
     for clave in ("empleo_formal_informal", "renamu_transparencia"):

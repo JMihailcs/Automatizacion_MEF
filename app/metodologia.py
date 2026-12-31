@@ -42,7 +42,8 @@ _PASOS_MEF = [
      "(mismo ETag), sigue desde donde quedó en vez de empezar de cero. Si el "
      "MEF republicó el archivo, descarta lo bajado y arranca otra vez: pegar "
      "la cola del archivo nuevo al cuerpo del viejo daría un CSV corrupto "
-     "cuyo tamaño cuadra."),
+     "cuyo tamaño cuadra. Si lo republica a mitad de la descarga, se detiene "
+     "y lo dice: al volver a presionar el botón baja la versión nueva."),
     ("3 · FILTRAR",
      "Lee el CSV una sola vez, fila por fila, y se queda con las de Cusco. No "
      "carga el archivo entero en memoria: el de gasto de un año pesa 10 GB."),

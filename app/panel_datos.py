@@ -26,8 +26,7 @@ import catalogo
 import tema
 
 PUNTO = {catalogo.AUTOMATICA: tema.OK,
-         catalogo.FIJA: tema.TINTA_SUAVE,
-         catalogo.EN_PREPARACION: tema.TINTA_TENUE}
+         catalogo.FIJA: tema.TINTA_SUAVE}
 
 
 class EtiquetaCorta(QLabel):
@@ -456,6 +455,14 @@ class PanelDatos(QWidget):
         self.btn_act.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_act.setFixedHeight(40)
         h.addWidget(self.btn_act)
+        # Solo para una descarga de horas (el MTPE): lo ya procesado queda y
+        # DESCARGAR sigue desde ahi. Quien lo conecta es la ventana.
+        self.btn_detener = QPushButton("DETENER")
+        self.btn_detener.setObjectName("plano")
+        self.btn_detener.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_detener.setFixedHeight(40)
+        self.btn_detener.hide()
+        h.addWidget(self.btn_detener)
         self.btn_fuente = QPushButton("VER LA FUENTE")
         self.btn_fuente.setObjectName("plano")
         self.btn_fuente.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -466,6 +473,8 @@ class PanelDatos(QWidget):
         self.lbl_nota.setFont(QFont(self.mono, 8))
         self.lbl_nota.setStyleSheet(f"color:{tema.TINTA_TENUE};")
         h.addWidget(self.lbl_nota)
+        self.avance = ""
+        self.bajando_mtpe = False
         return h
 
     # --------------------------------------------------------------- api
@@ -490,31 +499,57 @@ class PanelDatos(QWidget):
         """La regla de catalogo.accion, a la vista: DESCARGAR, ACTUALIZAR o nada."""
         self.accion = catalogo.accion(d, self.carpeta_fn())
         self.btn_act.setVisible(self.accion is not None)
+        bajando = self.bajando_mtpe and d.obtener == catalogo.POR_MTPE
+        self.btn_detener.setVisible(bajando)
         if self.accion:
             self.btn_act.setText(self.accion)
-            self.btn_act.setEnabled(not self.ocupado)
-        if self.ocupado:
+            self.btn_act.setEnabled(not (self.ocupado or bajando))
+        if bajando and self.avance:
+            nota = self.avance
+        elif self.ocupado or bajando:
             nota = "TRABAJANDO…"
         elif self.accion == catalogo.DESCARGAR:
             if d.obtener == catalogo.POR_CALCULO:
                 nota = "SE DESCARGA LO QUE FALTE Y SE CALCULA"
+            elif d.obtener == catalogo.POR_MTPE:
+                nota = "NO ESTÁ EN LA CARPETA · 116 GB, MUCHAS HORAS"
             elif os.path.exists(self._ruta(d)):
                 nota = "EL ARCHIVO DE LA CARPETA NO ES EL REVISADO"
             else:
                 nota = "NO ESTÁ EN LA CARPETA ELEGIDA"
         elif self.accion == catalogo.ACTUALIZAR:
-            nota = ("VUELVE A CONSULTAR LOS PROYECTOS · UNOS 25 MINUTOS"
-                    if d.clave == "banco_inversiones"
-                    else "COMPRUEBA SI LA FUENTE CAMBIÓ")
-        elif d.actualiza == catalogo.EN_PREPARACION:
-            nota = "LA DESCARGA AUTOMÁTICA LLEGA EN UNA PRÓXIMA VERSIÓN"
+            if d.clave == "banco_inversiones":
+                nota = "VUELVE A CONSULTAR LOS PROYECTOS · UNOS 25 MINUTOS"
+            elif d.obtener == catalogo.POR_MTPE:
+                nota = "BAJA SOLO LOS MESES NUEVOS O REPUBLICADOS"
+            else:
+                nota = "COMPRUEBA SI LA FUENTE CAMBIÓ"
         else:
             nota = "YA ESTÁ EN LA CARPETA · DATO CERRADO"
         self.lbl_nota.setText(nota)
 
     def ocupar(self, si):
-        """Mientras corre una descarga el boton no se puede volver a apretar."""
+        """Mientras corre una descarga el boton no se puede volver a apretar.
+
+        Vale para todas las fichas. La del MTPE dura horas y ocupa solo la
+        suya: ver ocupar_mtpe.
+        """
         self.ocupado = si
+        if self.ficha.dato:
+            self._poner_boton(self.ficha.dato)
+
+    def poner_avance(self, texto):
+        """Por donde va la descarga del MTPE, en su ficha."""
+        self.avance = texto
+        d = self.ficha.dato
+        if self.bajando_mtpe and d and d.obtener == catalogo.POR_MTPE:
+            self.lbl_nota.setText(texto)
+
+    def ocupar_mtpe(self, si):
+        """La ficha del MTPE, ocupada y con DETENER, mientras baja."""
+        self.bajando_mtpe = si
+        self.avance = ""
+        self.btn_detener.setEnabled(si)
         if self.ficha.dato:
             self._poner_boton(self.ficha.dato)
 

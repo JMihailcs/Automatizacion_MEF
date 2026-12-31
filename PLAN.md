@@ -926,6 +926,11 @@ años (solo 0,6-1,3 % «NO DETERMINADO»). **La fuente real son los `.dta` de
 STATA**, que publican el esquema completo — confirmado por el equipo, que usa
 STATA para varias fuentes.
 
+> **Corregido en §36.** El conjunto vigente del MTPE en datosabiertos.gob.pe
+> publica un CSV por mes con las 16 columnas de esta tabla, `UUID_TRABAJADOR`
+> y `UUID_EMPRESA` separados y `TIPO_CONTRATO` incluidos. No hacen falta los
+> `.dta`: la app baja esos CSV.
+
 La métrica del tablero está verificada:
 
 ```
@@ -977,6 +982,7 @@ verificar el parquet de gasto sin bajar los 135 GB.
 ### 14.8 Qué cambia esto en el plan
 
 1. El conjunto del MTPE apunta a los `.dta` de STATA, no a los ZIP/txt.
+   (Superado: §36 baja los CSV mensuales del conjunto nuevo.)
 2. `ESTADO_EJECUCION` sale de nuestro propio gasto: el Banco de Inversiones
    queda definitivamente fuera de la cadena.
 3. Hay una constante nueva y verificada que debe vivir en el código:
@@ -1823,7 +1829,7 @@ que solo haya fallado el tag.
 | 3 | Verificar el panel de empleo (página SOCIAL) | pendiente |
 | 4 | `panel gasto municipal F1` (página RECAUDACIÓN) | pendiente |
 
-Y de antes: el MTPE (los `.dta` de STATA), el MEF 2004-2008 con el
+Y de antes: el MTPE (hecho en §36, sin los `.dta`), el MEF 2004-2008 con el
 clasificador viejo, y conectar Power BI, que se dejó para el final.
 
 El orden que conviene es **3 antes que 2**: el 3 es rápido y completa el
@@ -2426,3 +2432,114 @@ la población 2007-2017 (§35.1) son agregados por distrito (y provincia) y
 año, sin datos de personas. Son las únicas tres tablas de datos aprobadas
 para el repositorio (`datos/publicados/`); la app las baja de ahí y rechaza
 un archivo cuya huella no sea la revisada.
+
+## 36. El empleo formal del MTPE, bajado de la fuente oficial
+
+La ficha «MTPE · Empleo formal» ya tiene botón: DESCARGAR sin
+`ultimo empleo formal.parquet` en la carpeta, ACTUALIZAR con él.
+
+### 36.1 La fuente
+
+Plataforma Nacional de Datos Abiertos, conjunto «Puestos de trabajo
+registrados en el sector formal asalariado privado - periodo primer semestre
+2020 al segundo semestre 2025» (`app/mtpe.py`, `PAGINA`). La API de la
+plataforma (`package_show`, compatible con CKAN) lista un CSV por mes,
+2020-01 a 2025-12: 72 archivos, más un diccionario (xlsx) y metadatos (docx).
+No hay `.dta`.
+
+Cada CSV es de todo el país: UTF-8, separador `;`, fin de línea CRLF, y las
+16 columnas de la tabla del informe en el mismo orden. Algunos campos van
+entre comillas y llevan `;` dentro (por ejemplo, la primera fila de 2024-08,
+2024-09, 2024-11 y 2024-12): hay que leerlos como CSV, no partir por `;`.
+
+La app deja las filas con `DEPARTAMENTO` = CUSCO, agrega `periodo_mes`, `año`
+y `mesnumero` a partir de `MES`, y guarda las 19 columnas como texto, como
+la tabla anterior. `REMUNERACION` vacía queda nula.
+
+### 36.2 Comprobado contra la tabla del equipo
+
+Mismo número de filas, de trabajadores distintos, de empresas distintas y
+los mismos valores en las 16 columnas, mes por mes (`REMUNERACION` comparada
+como número):
+
+| Mes | Filas | Trabajadores | Empresas |
+|---|---:|---:|---:|
+| 2020-01 | 67 150 | 66 739 | 9 582 |
+| 2020-02 | 67 755 | 67 340 | 9 532 |
+| 2020-03 | 67 862 | 67 448 | 9 299 |
+| 2020-04 | 57 774 | 57 479 | 8 342 |
+| 2020-05 | 49 475 | 49 234 | 7 876 |
+| 2020-06 | 49 545 | 49 262 | 8 095 |
+| 2021-06 | 61 509 | 60 952 | 9 297 |
+| 2022-06 | 71 021 | 70 356 | 10 108 |
+| 2023-06 | 77 622 | 76 874 | 10 790 |
+| 2024-06 | 82 464 | 81 605 | 11 381 |
+| 2025-01 | 79 050 | 78 425 | 11 751 |
+| 2025-02 | 80 624 | 79 922 | 11 739 |
+
+Los otros 50 meses de la tabla del equipo no se compararon: cada uno es
+bajar 1,1 a 1,9 GB. 2025-03 a 2025-12 no están en esa tabla.
+
+Dos diferencias que no cambian la cuenta:
+
+- En la tabla del equipo, algunas `REMUNERACION` arrastran ruido de coma
+  flotante (`842.1900000000001` donde el CSV dice `842.19`; 281 en 2020-01).
+  Como número son iguales; la app guarda el texto del CSV.
+- El CSV de 2024-06 trae un registro de 14 campos en vez de 16 (sin tamaño de
+  empresa ni departamento). La tabla del equipo no lo tiene, y dejándolo
+  fuera 2024-06 coincide fila por fila. La app lo deja fuera si su texto no
+  dice CUSCO; si lo dice, o si un mes trae más de 100, se detiene sin
+  escribir nada.
+
+También se detiene si las filas leídas no son tantas como las líneas del CSV
+(una comilla sin cerrar junta varias filas en una y se pierden sin dar error)
+o si el mes no trae ninguna fila de Cusco. El CSV rechazado se borra: volver a
+intentar lo baja de nuevo.
+
+### 36.3 ACTUALIZAR
+
+Cada mes se guarda en `mtpe_meses/` con el ETag y el tamaño con que se bajó,
+y el archivo final lleva la lista en sus metadatos. ACTUALIZAR baja solo los
+meses nuevos o republicados (otro ETag o tamaño); si nada cambió, no reescribe
+el archivo.
+
+La tabla del equipo no tiene ese registro. Un mes suyo se reutiliza tal cual
+si el archivo tiene exactamente las 19 columnas, todas texto; ese mes tiene
+filas, todas de CUSCO y con ese `MES`; y su único `FECHA_PROCESAMIENTO` es
+igual al de la primera fila del CSV publicado, que se lee pidiendo solo los
+primeros 16 KB. La tabla del equipo tiene `20260722` en todos sus meses, la
+misma fecha que la primera fila de los 72 CSV publicados hoy. Probado contra
+la tabla real (solo lectura): reutiliza los 62 meses (2020-01 a 2025-02) y
+baja 10 (2025-03 a 2025-12); la revisión toma unos 2 minutos. Si esa lectura
+falla por la red, se reintenta y al final se detiene: no se toma como «otra
+fecha», que haría bajar el mes entero.
+
+Un mes válido del archivo que el portal deja de listar se conserva y se nombra
+al terminar, igual que un recurso del portal que no se reconoce (el
+diccionario xlsx y los metadatos docx no cuentan). Si no se reconoce ningún
+mes, se detiene sin escribir.
+
+El ETag y el tamaño se consultan otra vez justo antes de bajar cada mes, y si
+el MTPE lo republica durante la descarga esta se detiene y lo dice.
+
+Mientras baja solo queda ocupada su ficha: las demás se pueden usar, porque
+escriben otros archivos. La carpeta de salida no se puede cambiar.
+
+### 36.4 Lo que cuesta, y por qué no hay algo más chico
+
+- 116,3 GB los 72 meses (1,14 a 1,94 GB cada uno). El servidor dio de 1,4 a
+  2,3 MB/s, y varias conexiones a la vez no suman más: desde cero son 14 a 23
+  horas. Desde la tabla del equipo, 10 meses y 18,3 GB: de 2 a 4 horas.
+- El servidor no comprime (pedido con gzip, br, deflate y zstd, responde
+  igual), el conjunto no tiene ZIP ni archivo por semestre, y la API de datos
+  (`datastore_search`) responde error 500: no hay filtro por departamento del
+  lado del servidor.
+- El conjunto anterior (2020-2023) sí trae ZIP de unos 73 MB por mes, pero
+  con 14 columnas, sin `UUID_EMPRESA` ni `TIPO_CONTRATO`, y su `uuid` es uno
+  por fila: en 2021-06 da 61 509 valores distintos para 60 952 trabajadores.
+  No reproduce `DISTINCTCOUNT(UUID_TRABAJADOR)`.
+- El servidor corta conexiones a mitad: un CSV leído al vuelo pierde filas
+  sin avisar. Por eso se baja a disco con reanudación (`descargar.bajar`),
+  se verifica el tamaño y recién se lee. En disco queda un solo mes a la vez.
+- Su cortafuegos responde 418 al agente por omisión de Python; el de la app
+  pasa.

@@ -39,6 +39,7 @@ def textos(panel):
 
 class TrabajadorFalso(QThread):
     """Ocupa el lugar de los hilos de la ventana: termina cuando se le dice."""
+    avance = Signal(str)
     log = Signal(str)
     paso = Signal(int, str, str)
     progreso = Signal(object, object)
@@ -72,9 +73,11 @@ def terminar(app, hilo, senal, *args):
 def probar_ventana(app, tmp):
     """El boton de DATOS mientras corre algo, en la ventana de verdad."""
     originales = {n: getattr(interfaz_qt, n) for n in
-                  ("Trabajador", "TrabajadorDerivadas", "TrabajadorPublicada")}
+                  ("Trabajador", "TrabajadorDerivadas", "TrabajadorPublicada",
+                   "TrabajadorMTPE")}
     config, critico = flujo.CONFIG, interfaz_qt.QMessageBox.critical
     aviso, avisos = interfaz_qt.QMessageBox.warning, []
+    info, informes = interfaz_qt.QMessageBox.information, []
     buscar = interfaz_qt.Ventana._buscar_actualizacion
     flujo.CONFIG = os.path.join(tmp, "config.json")
     salida = os.path.join(tmp, "salida")
@@ -84,6 +87,8 @@ def probar_ventana(app, tmp):
         setattr(interfaz_qt, n, TrabajadorFalso)
     interfaz_qt.QMessageBox.critical = lambda *_: None
     interfaz_qt.QMessageBox.warning = lambda _v, _t, texto: avisos.append(texto)
+    interfaz_qt.QMessageBox.information = (
+        lambda _v, _t, texto: informes.append(texto))
     interfaz_qt.Ventana._buscar_actualizacion = lambda *_: None
     hilos = TrabajadorFalso.creados
     derivadas_ok = {"hechas": [("canon_per_capita", 1)], "filas": 1,
@@ -209,6 +214,87 @@ def probar_ventana(app, tmp):
            "con una tabla del repositorio bajando, sigue deshabilitado")
         terminar(app, publicada, "listo", "x")
         ok(boton.isEnabled(), "y se habilita cuando esa descarga termina")
+
+        # --- el MTPE: ahi mismo, con avance y DETENER ------------------------
+        detener = v.datos.btn_detener
+        v.datos.elegir("mtpe_empleo")
+        ok(boton.text() == "DESCARGAR" and detener.isHidden(),
+           "el MTPE que falta: DESCARGAR, sin DETENER")
+        antes, pantalla = len(hilos), v.pila.currentIndex()
+        boton.click()
+        mt = hilos[-1]
+        ok(len(hilos) == antes + 1 and not boton.isEnabled()
+           and not detener.isHidden() and detener.isEnabled()
+           and v.pila.currentIndex() == pantalla,
+           "al bajarlo: boton ocupado, DETENER a la vista, sin cambiar de "
+           "pantalla")
+        mt.avance.emit("MTPE · MES 2021-03 · 15 DE 72 · 40 %")
+        app.processEvents()
+        ok(v.datos.lbl_nota.text() == "MTPE · MES 2021-03 · 15 DE 72 · 40 %",
+           "la nota dice por que mes va")
+        v.datos.elegir("renamu_transparencia")
+        ok(detener.isHidden(), "DETENER solo aparece en la ficha del MTPE")
+
+        # --- solo ocupa su ficha; la carpeta no se cambia --------------------
+        ok(boton.isEnabled() and "MTPE" not in v.datos.lbl_nota.text()
+           and not v.btn_ruta.isEnabled(),
+           "con el MTPE bajando, otra ficha se puede usar y la carpeta no se "
+           "puede cambiar")
+        antes = len(hilos)
+        boton.click()
+        ok(len(hilos) == antes + 1 and not boton.isEnabled(),
+           "DESCARGAR en otra ficha arranca su descarga")
+        terminar(app, hilos[-1], "listo", "x")
+        ok(boton.isEnabled() and not v.btn_ruta.isEnabled(),
+           "al terminar esa, su boton vuelve y la carpeta sigue bloqueada")
+        v.datos.elegir("ingreso")
+        boton.click()
+        auto = hilos[-1]
+        ok(len(hilos) == antes + 2 and auto.isRunning(),
+           "una automatizacion tambien arranca")
+        terminar(app, auto, "listo", mef_ok)
+        ok(not v.btn_ruta.isEnabled() and v.boton.isEnabled(),
+           "y al terminar no libera la carpeta: el MTPE sigue")
+        v.ir_a("datos")
+        v.datos.elegir("mtpe_empleo")
+        antes = len(hilos)
+        boton.click()
+        v._actualizar_desde_datos()
+        ok(not boton.isEnabled() and len(hilos) == antes and mt.isRunning()
+           and not detener.isHidden() and detener.isEnabled()
+           and v.datos.lbl_nota.text() ==
+           "MTPE · MES 2021-03 · 15 DE 72 · 40 %",
+           "la ficha del MTPE sigue ocupada, con su avance y DETENER, y no "
+           "arranca una segunda descarga")
+        detener.click()
+        ok(mt.isInterruptionRequested() and not detener.isEnabled(),
+           "DETENER pide cortar")
+        terminar(app, mt, "cancelado")
+        ok(boton.isEnabled() and detener.isHidden()
+           and v.datos.lbl_nota.text() != "MTPE · DETENIENDO…",
+           "detenido, el boton vuelve y DETENER se va")
+        ok(v.btn_ruta.isEnabled(), "y la carpeta se puede volver a cambiar")
+        boton.click()
+        mt = hilos[-1]
+        v.arrancar()
+        auto = hilos[-1]
+        terminar(app, mt, "listo", {
+            "filas": 9, "meses": 3, "primero": "202001", "ultimo": "202003",
+            "descargados": 1, "previos": 0, "al_dia": False,
+            "sin_listar": ["202001"], "no_reconocidos": ["Recurso raro"]})
+        ok("202001" in informes[-1].split("ya no lista")[-1]
+           and "Recurso raro" in informes[-1],
+           "el cierre nombra los meses sin listar y lo no reconocido")
+        ok(not v.btn_ruta.isEnabled(),
+           "si termina el MTPE con una automatizacion corriendo, la carpeta "
+           "sigue bloqueada")
+        terminar(app, auto, "cancelado")
+        ok(v.btn_ruta.isEnabled(), "y se libera al terminar la ultima")
+        v.datos.elegir("mtpe_empleo")
+        boton.click()
+        terminar(app, hilos[-1], "fallo", "sin red")
+        ok(boton.isEnabled() and detener.isHidden(),
+           "si falla, tambien se libera")
     finally:
         for h in hilos:
             h.final = h.final or ("fallo", ("x",))
@@ -222,6 +308,7 @@ def probar_ventana(app, tmp):
         flujo.CONFIG = config
         interfaz_qt.QMessageBox.critical = critico
         interfaz_qt.QMessageBox.warning = aviso
+        interfaz_qt.QMessageBox.information = info
         interfaz_qt.Ventana._buscar_actualizacion = buscar
         for n, clase in originales.items():
             setattr(interfaz_qt, n, clase)
@@ -234,7 +321,7 @@ def main():
              "POBLACIÓN": 1, "EMPLEO": 2,
              "GESTIÓN MUNICIPAL": 1, "REFERENCIA": 3}
     actualizables = {"PRESUPUESTO Y CANON": 4, "PROYECTOS DE INVERSIÓN": 3,
-                     "REFERENCIA": 3}
+                     "EMPLEO": 1, "REFERENCIA": 3}
 
     with tempfile.TemporaryDirectory(prefix="panel") as tmp:
         carpeta = {"ruta": tmp}
@@ -369,9 +456,18 @@ def main():
                "en otra carpeta sin el archivo, vuelve a DESCARGAR")
             carpeta["ruta"] = tmp
 
-        # --- el MTPE: sin descarga falsa ------------------------------------
+        # --- el MTPE: DESCARGAR -> ACTUALIZAR, solo lo nuevo -----------------
         panel.elegir("mtpe_empleo")
-        ok(boton() is None, "el MTPE todavia no tiene boton")
+        ok(boton() == "DESCARGAR" and "116 GB" in panel.lbl_nota.text(),
+           "el MTPE que falta: DESCARGAR, y avisa cuanto pesa")
+        poner("ultimo empleo formal.parquet")
+        panel.refrescar()
+        ok(boton() == "ACTUALIZAR"
+           and panel.lbl_nota.text() ==
+           "BAJA SOLO LOS MESES NUEVOS O REPUBLICADOS",
+           "ya en la carpeta: ACTUALIZAR, solo los meses nuevos")
+        ok(panel.btn_detener.isHidden(), "sin descarga corriendo, sin DETENER")
+        os.remove(os.path.join(tmp, "ultimo empleo formal.parquet"))
 
         # --- mientras descarga, no se puede volver a apretar ---------------
         panel.elegir("renamu_transparencia")

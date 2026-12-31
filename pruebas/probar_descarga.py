@@ -13,6 +13,8 @@ produciria un parquet incompleto sin dar error:
   D  el servidor manda menos bytes de los que declara: hay que abortar
   E  la conexion se corta una y otra vez pero la descarga AVANZA: no hay que
      rendirse. Es el caso de una red intermitente bajando 9,5 GB de gasto.
+  F  el archivo se republica entre la consulta y la descarga: hay que
+     detenerse, no bajarlo una y otra vez
 
   python pruebas/probar_descarga.py
 """
@@ -201,6 +203,29 @@ def correr():
         srv.cortar_cada = 0
         descargar.ESPERA_MIN = 5
 
+        # ---------- F: republicado despues del HEAD ----------
+        print("\nF  el archivo se republica entre la consulta y la descarga")
+        for que, cuerpo, etag, pedazo in (
+                ("mas grande", NUEVO + VIEJO, "nuevo", None),
+                ("mas chico", VIEJO, "nuevo", None),
+                ("del mismo tamanio", NUEVO[::-1], "otro", None),
+                ("a mitad de la descarga", NUEVO[::-1], "otro",
+                 NUEVO[:900_000])):
+            srv.cuerpo, srv.etag = NUEVO, "nuevo"
+            limpiar(contenido=pedazo, etag="nuevo" if pedazo else None)
+            info = descargar.cabecera_remota("x.bin")
+            srv.cuerpo, srv.etag = cuerpo, etag
+            srv.pedidos.clear()
+            corte = lambda: len(srv.pedidos) > 3
+            try:
+                descargar.bajar(info, DEST, avisar=lambda t: None,
+                                cancelado=corte)
+                revisar(f"{que}: se detiene", False)
+            except (RuntimeError, descargar.Cancelado) as e:
+                revisar(f"{que}: se detiene tras un solo pedido y lo dice",
+                        len(srv.pedidos) == 1 and "republicó" in str(e),
+                        f"({len(srv.pedidos)} pedido(s))")
+
     finally:
         srv.cerrar()
         for x in (DEST, DEST + ".meta.json"):
@@ -211,7 +236,7 @@ def correr():
     if fallos:
         print(f"FALLARON {len(fallos)}: " + ", ".join(fallos))
         return 1
-    print("las 5 pruebas pasan.")
+    print("las 6 pruebas pasan.")
     return 0
 
 

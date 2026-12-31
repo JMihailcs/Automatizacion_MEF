@@ -22,11 +22,10 @@ distintas.
 """
 import os
 
-import fuentes, poblacion
+import fuentes, mtpe, poblacion
 
 AUTOMATICA = "automatica"          # la app la trae y la vuelve a traer si cambia
 FIJA = "fija"                      # se trae una vez: es un dato cerrado
-EN_PREPARACION = "en_preparacion"  # su descarga automatica todavia se conecta
 
 ESTADOS = {
     AUTOMATICA:     ("Automatizada",
@@ -35,9 +34,6 @@ ESTADOS = {
     FIJA:           ("Fija",
                      "Dato cerrado: la app la descarga una vez. Ya en la "
                      "carpeta, no hay nada que actualizar."),
-    EN_PREPARACION: ("En preparación",
-                     "Su descarga automática se está conectando y llega en "
-                     "una próxima versión."),
 }
 
 # Lo que puede traer un dato mas nuevo que ayer.
@@ -65,6 +61,7 @@ POR_INGRESO = "ingreso"        # la automatizacion de ingresos del MEF
 POR_GASTO = "gasto"            # la de gastos del MEF
 POR_CALCULO = "derivadas"      # se calcula (y baja lo que le falte)
 POR_REPOSITORIO = "publicada"  # sin fuente publica: del repositorio, con huella
+POR_MTPE = "mtpe"              # la planilla del MTPE, mes por mes (mtpe.py)
 
 
 def ruta(d, carpeta):
@@ -557,15 +554,28 @@ TODOS = [
     Dato("mtpe_empleo", "MTPE · Empleo formal",
          "Planilla electrónica: trabajadores formales de Cusco mes a mes, con "
          "sexo, edad, régimen, ocupación y remuneración.",
-         fuente="MTPE · planilla electrónica",
-         metodo="La descarga automática se conecta en una próxima versión. "
-                "Esta ficha describe la tabla que usa hoy el informe.",
-         obtener=None,
+         fuente="MTPE · planilla electrónica, en la Plataforma Nacional de "
+                "Datos Abiertos: «Puestos de trabajo registrados en el sector "
+                "formal asalariado privado»",
+         url=mtpe.PAGINA,
+         metodo="La app baja de datosabiertos.gob.pe el CSV de cada mes "
+                "(todo el país), se queda con DEPARTAMENTO = CUSCO y borra el "
+                "CSV. Guarda las 16 columnas del MTPE como texto y agrega "
+                "periodo_mes, año y mesnumero, que salen de MES. ACTUALIZAR "
+                "solo baja los meses nuevos o los que el MTPE volvió a "
+                "publicar. Si en la carpeta ya está la tabla del equipo, sus "
+                "meses se reutilizan cuando su FECHA_PROCESAMIENTO es la "
+                "misma que publica hoy el MTPE para ese mes (se lee de los "
+                "primeros KB del CSV); solo se bajan los demás. Un mes que ya "
+                "estaba y el portal deja de listar se conserva, y al terminar "
+                "se dice cuál. Comprobado "
+                "contra esa tabla en 12 meses repartidos de 2020 a 2025: "
+                "mismas filas, trabajadores, empresas y columnas.",
+         obtener=POR_MTPE,
          unidad="un trabajador, en un mes",
-         periodo="enero de 2020 – febrero de 2025 (en la tabla que usa el "
-                 "informe)",
-         actualiza=EN_PREPARACION, tema=EMPLEO,
-         archivo="ultimo empleo formal.parquet",
+         periodo="enero de 2020 en adelante: los meses que publique el MTPE",
+         actualiza=AUTOMATICA, tema=EMPLEO,
+         archivo=mtpe.ARCHIVO,
          sirve_para=[
              "¿Cuántos empleos formales hay en Cusco y cómo evolucionan?",
              "¿Qué sectores y tamaños de empresa emplean formalmente?",
@@ -583,10 +593,29 @@ TODOS = [
              "(`UUID_TRABAJADOR`), no filas: hay gente con dos empleadores el "
              "mismo mes. Contar filas infla el empleo un 0,6 %.",
              "`REMUNERACION` es texto: hay que convertirla a número antes de "
-             "sumar, promediar u ordenar.",
-             "2025 trae solo enero y febrero: no lo compares como año "
-             "completo.",
+             "sumar, promediar u ordenar. Va vacía cuando el MTPE no la "
+             "informa.",
+             "El último año puede estar incompleto: mira hasta qué mes llega "
+             "(`MES`) antes de compararlo con un año entero.",
              "Solo llega hasta DEPARTAMENTO. No sirve para mapas por distrito.",
+             "El CSV de 2024-06 trae un registro mal formado: 14 campos en vez "
+             "de 16, sin tamaño de empresa ni departamento. No se puede saber "
+             "si es de Cusco y queda fuera, como en la tabla del equipo. Si un "
+             "mes trae uno que dice CUSCO, más de 100, comillas sin cerrar o "
+             "ninguna fila de Cusco, la descarga se detiene sin escribir "
+             "nada.",
+             "La descarga desde cero es pesada: cada mes son 1,1 a 1,9 GB de "
+             "todo el país, 116 GB en total, y a la velocidad medida del "
+             "servidor (1,4 a 2,3 MB/s) toma de 14 a 23 horas. El MTPE no "
+             "publica nada más chico con los mismos datos. Si la carpeta ya "
+             "tiene la tabla del equipo (2020-01 a 2025-02), ACTUALIZAR "
+             "reutiliza sus meses y baja solo los que faltan: hoy 10 meses, "
+             "18 GB, de 2 a 4 horas. Se puede detener: lo ya procesado queda "
+             "y la descarga sigue desde ahí. Mientras baja, las demás fichas "
+             "se pueden usar; la carpeta de salida no se puede cambiar.",
+             "Son datos por persona, aunque anónimos: el archivo queda solo "
+             "en tu carpeta. No lo subas a un repositorio ni lo compartas "
+             "fila por fila; publica conteos.",
          ]),
 
     Dato("empleo_formal_informal", "Empleo formal e informal por distrito",

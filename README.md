@@ -18,8 +18,11 @@ tema, con un filtro para ver solo las que se actualizan. Solo están las tablas
 que usa el informe de Power BI, y cada una tiene su botón: **DESCARGAR** si no
 está en la carpeta (o no es el archivo revisado), **ACTUALIZAR** si está y
 puede cambiar, y ninguno si es un dato cerrado que ya está. Nadie tiene que
-traer archivos a mano. Falta el empleo formal del MTPE: su ficha está, sin
-botón, hasta que se conecte su descarga.
+traer archivos a mano. El empleo formal del MTPE se baja mes por mes de
+datosabiertos.gob.pe y se filtra a Cusco. Desde cero son 116 GB y muchas
+horas (se puede detener y sigue donde quedó). Si la carpeta ya tiene la tabla
+del equipo, ACTUALIZAR reutiliza sus meses y baja solo los que faltan (hoy
+18 GB); después, solo los meses nuevos o republicados.
 
 ## Para quien herede esto
 

@@ -298,6 +298,46 @@ class TrabajadorPublicada(QThread):
             self.fallo.emit(str(e))
 
 
+class TrabajadorMTPE(QThread):
+    """Baja o actualiza el empleo formal del MTPE, mes por mes.
+
+    Son horas la primera vez: por eso dice por que mes va y se puede detener.
+    Lo ya procesado queda en mtpe_meses/ y la proxima vez sigue desde ahi.
+    """
+    avance = Signal(str)
+    listo = Signal(dict)
+    fallo = Signal(str)
+    cancelado = Signal()
+
+    def __init__(self, carpeta, padre=None):
+        super().__init__(padre)
+        self.carpeta = carpeta
+        self._mes = ""
+
+    def _en_mes(self, i, n, mes):
+        self._mes = f"MTPE · MES {mes[:4]}-{mes[4:]} · {i} DE {n}"
+        self.avance.emit(self._mes)
+
+    def _progreso(self, hecho, total):
+        frac = int(hecho) / max(int(total), 1)
+        self.avance.emit(f"{self._mes} · {int(100 * frac)} %")
+
+    def run(self):
+        try:
+            import mtpe
+            self.avance.emit("MTPE · CONSULTANDO QUÉ PUBLICÓ…")
+            self.listo.emit(mtpe.obtener(
+                self.carpeta, avisar=None, progreso=self._progreso,
+                en_mes=self._en_mes, cancelado=self.isInterruptionRequested))
+        except Cancelado:
+            self.cancelado.emit()
+        except ImportError as e:
+            self.fallo.emit(f"Falta una dependencia: {e}")
+        except Exception as e:
+            import mtpe
+            self.fallo.emit(mtpe.explicar(e))
+
+
 class Descargador(QThread):
     progreso = Signal(object, object)   # ver la nota de Trabajador.progreso
     listo = Signal(str)
@@ -380,6 +420,7 @@ class Ventana(QWidget):
         self._cola_avanzo = False  # ya termino algun paso de esta cola
         self._pedido = {}        # que derivadas; vacio = todas
         self._ocupantes = set()  # que tiene ocupado el boton de DATOS
+        self._mtpe = None
         self.nueva = None
 
         familias = set(QFontDatabase.families())
@@ -460,6 +501,7 @@ class Ventana(QWidget):
         self.datos = PanelDatos(self.mono, self.sans,
                                 lambda: flujo.carpeta_salida(self.cfg))
         self.datos.btn_act.clicked.connect(self._actualizar_desde_datos)
+        self.datos.btn_detener.clicked.connect(self._detener_mtpe)
         cd.addWidget(self.datos)
         self.pila.addWidget(pag_datos)
 
@@ -631,6 +673,8 @@ class Ventana(QWidget):
           consultar los proyectos ya descargados.
         - una tabla del repositorio: se baja ahi mismo, sin cambiar de
           pantalla.
+        - el empleo formal del MTPE: tambien ahi mismo, con su avance en la
+          nota del boton y la opcion de detenerlo.
         """
         import catalogo, derivadas
         d = self.datos.ficha.dato
@@ -641,6 +685,9 @@ class Ventana(QWidget):
             return
         if d.obtener == catalogo.POR_REPOSITORIO:
             self._bajar_publicada(d)
+            return
+        if d.obtener == catalogo.POR_MTPE:
+            self._bajar_mtpe()
             return
         if d.obtener in (catalogo.POR_INGRESO, catalogo.POR_GASTO):
             cola = [(d.obtener, {})]
@@ -675,12 +722,18 @@ class Ventana(QWidget):
         return True
 
     def _ocupar_datos(self, quien, si):
-        """El boton de DATOS se libera cuando no queda nadie trabajando."""
+        """El boton de DATOS se libera cuando no queda nadie trabajando.
+
+        El MTPE baja durante horas y ocupa solo su ficha. La carpeta de
+        salida no se cambia mientras corre el o una automatizacion.
+        """
         if si:
             self._ocupantes.add(quien)
         else:
             self._ocupantes.discard(quien)
-        self.datos.ocupar(bool(self._ocupantes))
+        self.datos.ocupar(bool(self._ocupantes - {"mtpe"}))
+        self.btn_ruta.setEnabled(
+            not self._ocupantes & {"mtpe", "automatizacion"})
 
     def _bajar_publicada(self, d):
         self._ocupar_datos("publicada", True)
@@ -699,6 +752,60 @@ class Ventana(QWidget):
         self._pub.listo.connect(bien)
         self._pub.fallo.connect(mal)
         self._pub.start()
+
+    def _bajar_mtpe(self):
+        if self._mtpe is not None and self._mtpe.isRunning():
+            return
+        self._ocupar_datos("mtpe", True)
+        self.datos.ocupar_mtpe(True)
+        self._mtpe = TrabajadorMTPE(flujo.carpeta_salida(self.cfg), self)
+
+        def soltar():
+            self.datos.ocupar_mtpe(False)
+            self._ocupar_datos("mtpe", False)
+            self.datos.refrescar()
+
+        def bien(r):
+            soltar()
+            if r.get("al_dia"):
+                texto = (f"Ya estaba al día: {r['meses']} meses, de "
+                         f"{r['primero']} a {r['ultimo']}. No se bajó nada.")
+            else:
+                texto = (f"{tema.miles(r['filas'])} filas de Cusco, "
+                         f"{r['meses']} meses ({r['primero']} a "
+                         f"{r['ultimo']}). Se bajaron {r['descargados']} "
+                         f"mes(es) del MTPE.")
+                if r.get("previos"):
+                    texto += (f" {r['previos']} mes(es) se reutilizaron de "
+                              f"la tabla que ya estaba en la carpeta.")
+            if r.get("sin_listar"):
+                texto += ("\n\nEl portal ya no lista estos meses y se "
+                          "conservaron los que ya tenías: "
+                          + ", ".join(r["sin_listar"]) + ".")
+            if r.get("no_reconocidos"):
+                texto += ("\n\nEl portal lista recursos que el programa no "
+                          "reconoce y no usó: "
+                          + "; ".join(r["no_reconocidos"]) + ".")
+            QMessageBox.information(self, "Empleo formal del MTPE", texto)
+
+        def mal(msg):
+            soltar()
+            QMessageBox.critical(
+                self, "No se pudo descargar",
+                msg + "\n\nEl archivo anterior quedó intacto.")
+
+        self._mtpe.avance.connect(self.datos.poner_avance)
+        self._mtpe.listo.connect(bien)
+        self._mtpe.fallo.connect(mal)
+        self._mtpe.cancelado.connect(soltar)
+        self._mtpe.start()
+
+    def _detener_mtpe(self):
+        """Corta al terminar el bloque en curso; lo procesado queda."""
+        if self._mtpe is not None and self._mtpe.isRunning():
+            self._mtpe.requestInterruption()
+            self.datos.btn_detener.setEnabled(False)
+            self.datos.poner_avance("MTPE · DETENIENDO…")
 
     def _selector(self):
         """Las pestanas de conjunto. Ingreso y gasto miden cosas distintas y
@@ -1181,7 +1288,6 @@ class Ventana(QWidget):
 
     def _soltar(self):
         self.boton.setEnabled(True)
-        self.btn_ruta.setEnabled(True)
         self.periodo.setEnabled(True)
         self.btn_cancelar.setEnabled(True)
         self.btn_cancelar.hide()
@@ -1255,6 +1361,7 @@ class Ventana(QWidget):
         aplicacion (SIGSEGV en deleteChildren). Hay que pararlos antes."""
         hilos = [h for h in (self.trabajador,
                              getattr(self, "_pub", None),
+                             getattr(self, "_mtpe", None),
                              getattr(self, "_desc", None),
                              getattr(self, "_buscador", None))
                  if h is not None and h.isRunning()]
