@@ -491,10 +491,21 @@ class PanelDatos(QWidget):
         self.barra.hide()
         caja.addWidget(self.barra)
 
-        self.avance = ""
+        # El detalle de esa descarga, en su propia linea de ancho completo:
+        # a los 1100 px de la ventana, el texto de mas (fase, mes, MB, %) no
+        # entra en la nota de la derecha y queda cortado. EtiquetaCorta elide
+        # en vez de agrandar la ventana, y el tono mas oscuro se lee mejor
+        # que el gris claro de la nota.
+        self.lbl_detalle = EtiquetaCorta("")
+        self.lbl_detalle.setFont(QFont(self.sans, 9))
+        self.lbl_detalle.setStyleSheet(f"color:{tema.TINTA_MED};")
+        self.lbl_detalle.hide()
+        caja.addWidget(self.lbl_detalle)
+
         # clave -> fraccion (0..1) o None (indeterminado): que esta bajando
         # EN la tarjeta ahora mismo, aunque se este viendo otra ficha.
         self._avance_tarjeta = {}
+        self._texto_tarjeta = {}       # clave -> el detalle de esa descarga
         return caja
 
     @property
@@ -520,26 +531,26 @@ class PanelDatos(QWidget):
         self._poner_boton(d)
 
     def _poner_boton(self, d):
-        """La regla de catalogo.accion, a la vista: DESCARGAR, ACTUALIZAR o nada."""
+        """La regla de catalogo.accion, a la vista: DESCARGAR, ACTUALIZAR o nada.
+
+        Mira el disco (catalogo.accion): se llama al elegir una ficha, y al
+        arrancar o terminar una descarga en la tarjeta, nunca en cada avance
+        (eso lo hace _actualizar_progreso, mas liviano: ver avanzar_en_tarjeta).
+        """
         self.accion = catalogo.accion(d, self.carpeta_fn())
         self.btn_act.setVisible(self.accion is not None)
         bajando = self.bajando_mtpe and d.obtener == catalogo.POR_MTPE
         self.btn_detener.setVisible(bajando)
         en_tarjeta = d.clave in self._avance_tarjeta
-        if en_tarjeta:
-            self._pintar_barra(self._avance_tarjeta[d.clave])
-        else:
-            self.barra.hide()
         if self.accion:
             self.btn_act.setText(self.accion)
             self.btn_act.setEnabled(not (self.ocupado or bajando or en_tarjeta))
-        if bajando and self.avance:
-            nota = self.avance
-        elif en_tarjeta:
-            frac = self._avance_tarjeta[d.clave]
-            nota = f"TRABAJANDO… · {int(frac * 100)} %" if frac is not None \
-                else "TRABAJANDO…"
-        elif self.ocupado or bajando:
+        if en_tarjeta:
+            self._actualizar_progreso(d)
+            return
+        self.barra.hide()
+        self.lbl_detalle.hide()
+        if self.ocupado:
             nota = "TRABAJANDO…"
         elif self.accion == catalogo.DESCARGAR:
             if d.obtener == catalogo.POR_CALCULO:
@@ -572,12 +583,12 @@ class PanelDatos(QWidget):
             self._poner_boton(self.ficha.dato)
 
     def poner_avance(self, texto):
-        """Por donde va la descarga del MTPE, en su ficha (el texto, con fase
-        y detalle). La fraccion de la barra llega aparte: ver avanzar_en_tarjeta."""
-        self.avance = texto
-        d = self.ficha.dato
-        if self.bajando_mtpe and d and d.obtener == catalogo.POR_MTPE:
-            self.lbl_nota.setText(texto)
+        """Por donde va la descarga del MTPE (fase y detalle), en su ficha."""
+        if MTPE_CLAVE not in self._avance_tarjeta:
+            return
+        self._texto_tarjeta[MTPE_CLAVE] = texto
+        if self.ficha.dato and self.ficha.dato.clave == MTPE_CLAVE:
+            self._actualizar_progreso(self.ficha.dato)
 
     def poner_avance_frac(self, frac):
         """La fraccion 0..1 (o None) del avance general del MTPE."""
@@ -585,7 +596,6 @@ class PanelDatos(QWidget):
 
     def ocupar_mtpe(self, si):
         """La ficha del MTPE, ocupada y con DETENER, mientras baja."""
-        self.avance = ""
         self.btn_detener.setEnabled(si)
         self.ocupar_en_tarjeta(MTPE_CLAVE, si)
 
@@ -595,22 +605,46 @@ class PanelDatos(QWidget):
 
         Se guarda por clave, no por la ficha a la vista: si el usuario
         cambia de ficha y vuelve, la barra y la nota de la descarga que
-        sigue corriendo se ven igual que si nunca se hubiera ido.
+        sigue corriendo se ven igual que si nunca se hubiera ido. Mira el
+        disco (via _poner_boton): se llama una vez por arranque o fin, nunca
+        por cada avance.
         """
         if si:
             self._avance_tarjeta[clave] = None
         else:
             self._avance_tarjeta.pop(clave, None)
+        self._texto_tarjeta.pop(clave, None)
         if self.ficha.dato:
             self._poner_boton(self.ficha.dato)
 
-    def avanzar_en_tarjeta(self, clave, frac):
-        """fraccion 0..1, o None para la barra indeterminada."""
+    def avanzar_en_tarjeta(self, clave, frac, texto=None):
+        """fraccion 0..1 (o None, indeterminada) y, si se conoce, el detalle.
+
+        Solo toca la barra y el texto (_actualizar_progreso): a diferencia
+        de ocupar_en_tarjeta, esto se llama por cada avance y no puede
+        volver a mirar el disco en cada uno (catalogo.accion lee el parquet).
+        """
         if clave not in self._avance_tarjeta:
             return
         self._avance_tarjeta[clave] = frac
+        if texto is not None:
+            self._texto_tarjeta[clave] = texto
         if self.ficha.dato and self.ficha.dato.clave == clave:
-            self._poner_boton(self.ficha.dato)
+            self._actualizar_progreso(self.ficha.dato)
+
+    def _actualizar_progreso(self, d):
+        """Pinta la barra y el detalle de la tarjeta de `d`, sin tocar disco."""
+        frac = self._avance_tarjeta[d.clave]
+        texto = self._texto_tarjeta.get(d.clave)
+        self._pintar_barra(frac)
+        if texto:
+            self.lbl_detalle.setText(texto)
+            self.lbl_detalle.show()
+        else:
+            self.lbl_detalle.hide()
+        nota = (f"TRABAJANDO… · {int(frac * 100)} %" if frac is not None
+               else "TRABAJANDO…")
+        self.lbl_nota.setText(nota)
 
     def _pintar_barra(self, frac):
         self.barra.show()

@@ -499,6 +499,61 @@ def probar_avance_general(portal, callar):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def probar_pesos_tabla_previa_sin_huellas(portal, callar):
+    """El caso real: la tabla del equipo no trae huella por mes.
+
+    `previas` (huellas_del_final) sale vacia para cada uno de sus meses, asi
+    que no alcanza con comparar huellas para saber que se va a reutilizar: hay
+    que mirar tambien si el mes esta en esa tabla (el caso 'previo'). Si no se
+    clasifican bien, la barra saltaria a ~86% apenas terminan los 'previo' y
+    se quedaria ahi horas: lo que se reporto y hay que evitar.
+    """
+    tmp = tempfile.mkdtemp(prefix="mtpe_pesos_previa")
+    final = mtpe.destino(tmp)
+    try:
+        portal.archivos.clear()
+        meses_previos = [f"2020{m:02d}" for m in range(1, 11)]   # 10 meses
+        for mes in meses_previos:
+            portal.poner(mes, csv_mes(mes), f"fijo-{mes}")
+        # sin metadata mtpe_meses: como la tabla del equipo de verdad
+        tabla_del_equipo(final, meses_previos)
+        portal.poner("202011", csv_mes("202011"), "nuevo-1")   # 1 mes nuevo
+
+        # el peso en si, ANTES de bajar nada (obtener() reescribe `final` con
+        # los 11 meses al terminar, asi que esto tiene que mirarse antes: una
+        # vez reescrito, "202011" ya estaria en la tabla y dejaria de ser el
+        # caso que se quiere probar). Con un tamanio real (1,7 GB) y no el de
+        # estos CSV sinteticos (de unos pocos cientos de bytes): sin esto, 10
+        # meses 'descarga' terminarian antes que uno real y la barra
+        # saltaria a ~86% apenas se reutilizan, para quedarse ahi horas.
+        pesos = {mes: mtpe._peso_mes_inicial(mes, None, {}, final)
+                 for mes in meses_previos}
+        ok(all(p == mtpe.PESO_REUTILIZADO for p in pesos.values()),
+           "cada uno de los 10 meses previos pesa como un reutilizado")
+        huella_nuevo = {"etag": "x", "bytes": 1_700_000_000}
+        peso_nuevo = mtpe._peso_mes_inicial("202011", huella_nuevo, {}, final)
+        peso_total = 10 * mtpe.PESO_REUTILIZADO + peso_nuevo + 1.0
+        frac_al_empezar = 10 * mtpe.PESO_REUTILIZADO / peso_total
+        ok(frac_al_empezar < 0.10,
+           f"con el tamanio real del mes nuevo, apenas se reutilizan los 10 "
+           f"meses previos la barra sigue baja ({frac_al_empezar:.3f}), no "
+           f"salta a ~86 %")
+
+        avances = []
+        mtpe.obtener(tmp, general=lambda f, t: avances.append((f, t)), **callar)
+        fracciones = [f for f, _t in avances if f is not None]
+        ok(all(a <= b for a, b in zip(fracciones, fracciones[1:])),
+           "con una tabla previa sin huellas por mes, la fraccion sigue sin "
+           "retroceder")
+        ok(fracciones[-1] == 1.0, "y termina en 1.0")
+        textos = [t for _f, t in avances]
+        ok(sum(t.startswith("reutilizando") for t in textos) == 10,
+           "los 10 meses de la tabla previa (sin huella propia) se "
+           "clasifican como reutilizables, no como descargas")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     portal = Portal()
     api, dormir = mtpe.API, descargar._dormir
@@ -731,6 +786,7 @@ def main():
         probar_red_y_portal(portal, callar)
         probar_malformado(tmp)
         probar_avance_general(portal, callar)
+        probar_pesos_tabla_previa_sin_huellas(portal, callar)
 
         # --- la ficha -------------------------------------------------------------
         d = catalogo.POR_CLAVE["mtpe_empleo"]

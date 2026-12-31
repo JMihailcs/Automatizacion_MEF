@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 from PySide6.QtCore import QEvent, QThread, Signal
 from PySide6.QtWidgets import QApplication, QLabel
 
-import flujo, fuentes, interfaz_qt, poblacion
+import catalogo, flujo, fuentes, interfaz_qt, poblacion
 from panel_datos import PanelDatos
 
 fallos = []
@@ -232,8 +232,8 @@ def probar_ventana(app, tmp):
            "pantalla")
         mt.avance.emit("MTPE · MES 2021-03 · 15 DE 72 · 40 %")
         app.processEvents()
-        ok(v.datos.lbl_nota.text() == "MTPE · MES 2021-03 · 15 DE 72 · 40 %",
-           "la nota dice por que mes va")
+        ok(v.datos.lbl_detalle.text() == "MTPE · MES 2021-03 · 15 DE 72 · 40 %",
+           "el detalle, en su propia linea, dice por que mes va")
         v.datos.elegir("renamu_transparencia")
         ok(detener.isHidden(), "DETENER solo aparece en la ficha del MTPE")
 
@@ -264,7 +264,7 @@ def probar_ventana(app, tmp):
         v._actualizar_desde_datos()
         ok(not boton.isEnabled() and len(hilos) == antes and mt.isRunning()
            and not detener.isHidden() and detener.isEnabled()
-           and v.datos.lbl_nota.text() ==
+           and v.datos.lbl_detalle.text() ==
            "MTPE · MES 2021-03 · 15 DE 72 · 40 %",
            "la ficha del MTPE sigue ocupada, con su avance y DETENER, y no "
            "arranca una segunda descarga")
@@ -490,22 +490,27 @@ def main():
         ok(panel.barra.maximum() == 1000
            and panel.barra.value() == 300, "con fraccion, barra determinada")
         panel.poner_avance("MTPE · DESCARGANDO 202001 (1 DE 2) · 30 %")
-        ok(panel.lbl_nota.text() == "MTPE · DESCARGANDO 202001 (1 DE 2) · 30 %",
-           "el texto de abajo de la barra trae la fase y el detalle")
+        ok(panel.lbl_detalle.text() == "MTPE · DESCARGANDO 202001 (1 DE 2) · 30 %"
+           and not panel.lbl_detalle.isHidden(),
+           "el detalle, en su propia linea de ancho completo, trae la fase "
+           "y el resto del texto")
+        ok(panel.lbl_nota.text() == "TRABAJANDO… · 30 %",
+           "la nota de siempre se queda corta, con solo el porcentaje")
 
         # cambiar de ficha y volver: la barra y el texto siguen como estaban
         panel.elegir("renamu_transparencia")
-        ok(panel.barra.isHidden(),
-           "en otra ficha no se ve la barra de una descarga ajena")
+        ok(panel.barra.isHidden() and panel.lbl_detalle.isHidden(),
+           "en otra ficha no se ve la barra ni el detalle de una descarga ajena")
         panel.elegir("mtpe_empleo")
         ok(not panel.barra.isHidden() and panel.barra.value() == 300
-           and panel.lbl_nota.text() ==
+           and panel.lbl_detalle.text() ==
            "MTPE · DESCARGANDO 202001 (1 DE 2) · 30 %",
-           "al volver a la ficha, la barra y el texto siguen correctos")
+           "al volver a la ficha, la barra y el detalle siguen correctos")
         panel.poner_avance_frac(0.7)
         ok(panel.barra.value() == 700, "sigue avanzando sin retroceder")
         panel.ocupar_mtpe(False)
-        ok(panel.barra.isHidden(), "al terminar, la barra se va")
+        ok(panel.barra.isHidden() and panel.lbl_detalle.isHidden(),
+           "al terminar, la barra y el detalle se van")
 
         # --- una tabla del repositorio: progreso por bytes, con clave propia
         panel.elegir("renamu_transparencia")
@@ -525,6 +530,23 @@ def main():
            "al volver, la tabla del repositorio sigue con su avance")
         panel.ocupar_en_tarjeta("renamu_transparencia", False)
         ok(panel.barra.isHidden(), "y al terminar tambien se va")
+
+        # --- cada avance NO vuelve a mirar el disco (solo arrancar/terminar)
+        panel.elegir("mtpe_empleo")
+        panel.ocupar_mtpe(True)
+        llamadas = []
+        original_accion = catalogo.accion
+        catalogo.accion = lambda *a, **k: (llamadas.append(1), original_accion(*a, **k))[1]
+        try:
+            antes = len(llamadas)
+            for i in range(5):
+                panel.poner_avance_frac(i / 5)
+                panel.poner_avance(f"MTPE · paso {i}")
+            ok(len(llamadas) == antes,
+               "cada avance (fraccion y texto) no toca catalogo.accion")
+        finally:
+            catalogo.accion = original_accion
+        panel.ocupar_mtpe(False)
         panel.close()
 
         def sin_red(_url):
@@ -541,6 +563,16 @@ def main():
            and "renamu_indice_transparencia.parquet" in mensajes[0]
            and "MEF" not in mensajes[0],
            "sin red, el error nombra el archivo y GitHub, no el MEF")
+
+        # --- el texto de bytes de una tabla fija, con y sin Content-Length --
+        ok(interfaz_qt._texto_avance_bytes(2_300_000, 5_100_000)
+           == "descargando 2,3 de 5,1 MB",
+           "con Content-Length, dice cuanto de cuanto")
+        ok(interfaz_qt._texto_avance_bytes(2_300_000, 0)
+           == "descargando 2,3 MB",
+           "sin Content-Length, dice al menos lo bajado, en MB")
+        ok(interfaz_qt._texto_avance_bytes(1_200, 0) == "descargando 1,2 KB",
+           "sin Content-Length y menos de un MB, en KB")
 
         probar_ventana(app, tmp)
         gc.collect()

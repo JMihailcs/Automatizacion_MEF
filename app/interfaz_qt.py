@@ -363,6 +363,20 @@ class Descargador(QThread):
             self.fallo.emit(str(e))
 
 
+def _texto_avance_bytes(hecho, total):
+    """«descargando X de Y MB» o, sin Content-Length, lo que si se sabe.
+
+    Para una tabla del repositorio o la poblacion: nunca inventa un total,
+    pero tampoco deja el detalle en blanco mientras no se conoce.
+    """
+    if total:
+        return (f"descargando {tema.miles(hecho/1e6, 1)} de "
+                f"{tema.miles(total/1e6, 1)} MB")
+    if hecho >= 1e6:
+        return f"descargando {tema.miles(hecho/1e6, 1)} MB"
+    return f"descargando {tema.miles(hecho/1e3, 1)} KB"
+
+
 # --------------------------------------------------------------- piezas
 def regla():
     f = QFrame()
@@ -751,8 +765,9 @@ class Ventana(QWidget):
 
         def avance(hecho, total):
             hecho, total = int(hecho), int(total or 0)
+            frac = hecho / total if total else None
             self.datos.avanzar_en_tarjeta(
-                d.clave, hecho / total if total else None)
+                d.clave, frac, _texto_avance_bytes(hecho, total))
 
         def bien(_ruta):
             self.datos.ocupar_en_tarjeta(d.clave, False)
