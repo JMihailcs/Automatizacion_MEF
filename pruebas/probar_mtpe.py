@@ -526,12 +526,26 @@ def probar_pesos_tabla_previa_sin_huellas(portal, callar):
         # estos CSV sinteticos (de unos pocos cientos de bytes): sin esto, 10
         # meses 'descarga' terminarian antes que uno real y la barra
         # saltaria a ~86% apenas se reutilizan, para quedarse ahi horas.
-        pesos = {mes: mtpe._peso_mes_inicial(mes, None, {}, final)
-                 for mes in meses_previos}
+        presentes = mtpe._meses_presentes(final)
+        ok(presentes == set(meses_previos),
+           "_meses_presentes lee solo la columna MES, sin validar cada mes")
+        original_validar = mtpe._mes_de_la_tabla
+        llamadas = []
+        mtpe._mes_de_la_tabla = lambda *a, **k: (
+            llamadas.append(1), original_validar(*a, **k))[1]
+        try:
+            pesos = {mes: mtpe._peso_mes_inicial(mes, None, {}, final, presentes)
+                     for mes in meses_previos}
+        finally:
+            mtpe._mes_de_la_tabla = original_validar
+        ok(not llamadas,
+           "clasificar los pesos no vuelve a leer y validar cada mes entero "
+           "(eso es lo que tardaba ~0,6 s por mes en la tabla real)")
         ok(all(p == mtpe.PESO_REUTILIZADO for p in pesos.values()),
            "cada uno de los 10 meses previos pesa como un reutilizado")
         huella_nuevo = {"etag": "x", "bytes": 1_700_000_000}
-        peso_nuevo = mtpe._peso_mes_inicial("202011", huella_nuevo, {}, final)
+        peso_nuevo = mtpe._peso_mes_inicial(
+            "202011", huella_nuevo, {}, final, presentes)
         peso_total = 10 * mtpe.PESO_REUTILIZADO + peso_nuevo + 1.0
         frac_al_empezar = 10 * mtpe.PESO_REUTILIZADO / peso_total
         ok(frac_al_empezar < 0.10,

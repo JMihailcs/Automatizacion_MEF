@@ -642,8 +642,15 @@ class PanelDatos(QWidget):
             self.lbl_detalle.show()
         else:
             self.lbl_detalle.hide()
-        nota = (f"TRABAJANDO… · {int(frac * 100)} %" if frac is not None
-               else "TRABAJANDO…")
+        # El MTPE tiene DOS porcentajes a la vista: este (el avance general)
+        # y el del mes en curso, en el detalle de abajo. Sin distinguirlos se
+        # confunden; las demas descargas solo muestran uno.
+        if frac is None:
+            nota = "TRABAJANDO…"
+        elif d.clave == MTPE_CLAVE:
+            nota = f"AVANCE TOTAL · {int(frac * 100)} %"
+        else:
+            nota = f"TRABAJANDO… · {int(frac * 100)} %"
         self.lbl_nota.setText(nota)
 
     def _pintar_barra(self, frac):

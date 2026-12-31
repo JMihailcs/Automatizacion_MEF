@@ -538,7 +538,27 @@ def _peso_descarga(bytes_):
     return max(PESO_REUTILIZADO, (bytes_ or 0) / 1e6 * SEG_POR_MB_DESCARGA)
 
 
-def _peso_mes_inicial(mes, huella, previas, final):
+def _meses_presentes(final):
+    """Los valores distintos de MES en el archivo final, leyendo SOLO esa
+    columna: barato, y de sobra para clasificar pesos (ver _peso_mes_inicial).
+
+    _mes_de_la_tabla lee las 19 columnas y valida DEPARTAMENTO y MES fila por
+    fila; llamarla una vez por mes para solo estimar un peso tardaba, medido
+    sobre la tabla real de 62 meses, unos 0,6 s cada vez (unos 40 s en total,
+    sin ningun texto de avance mientras tanto). Si un mes resulta no ser
+    valido de verdad, procesar_mes lo nota al procesarlo y `obtener` reestima
+    su peso entonces (ver el llamado a fase() mas abajo).
+    """
+    if not os.path.exists(final):
+        return set()
+    try:
+        import pyarrow.parquet as pq
+        return set(pq.read_table(final, columns=["MES"])["MES"].to_pylist())
+    except Exception:
+        return set()
+
+
+def _peso_mes_inicial(mes, huella, previas, final, meses_presentes):
     """Peso esperado de un mes ANTES de procesarlo, solo con lo que ya se
     sabe localmente (sin salir de nuevo a la red): si su huella ya coincide
     con la del cache o la del archivo anterior, o si el mes esta en la tabla
@@ -550,18 +570,19 @@ def _peso_mes_inicial(mes, huella, previas, final):
     `huella` es la de `mes` ya consultada (o None si el portal no lo lista).
     `previas` es huellas_del_final(final): si no trae metadata por mes (la
     tabla del equipo, por ejemplo), sale {} y no decide nada por si sola; el
-    tercer caso cubre igual ese mes por estar presente en la tabla.
+    tercer caso cubre igual ese mes por estar presente en la tabla (segun
+    _meses_presentes, no segun la validacion completa de _mes_de_la_tabla).
 
     Si la suposicion de reutilizable falla (la fecha no coincidio y hace
-    falta bajarlo), `obtener` reestima el peso de ese mes cuando pasa; el
-    clamp de `general` evita que eso haga retroceder la barra.
+    falta bajarlo, o el mes presente no era valido), `obtener` reestima el
+    peso de ese mes cuando pasa; el clamp de `general` evita que eso haga
+    retroceder la barra.
     """
     if huella and _misma(_leer_huella(_cache(final, mes), "mtpe_mes"), huella):
         return PESO_REUTILIZADO
     if huella and _misma(previas.get(mes), huella):
         return PESO_REUTILIZADO
-    if (os.path.exists(final) and mes not in previas
-            and _mes_de_la_tabla(final, mes) is not None):
+    if mes not in previas and mes in meses_presentes:
         return PESO_REUTILIZADO
     return _peso_descarga(huella.get("bytes") if huella else 0)
 
@@ -643,7 +664,9 @@ def obtener(carpeta, avisar=print, progreso=None, cancelado=None, en_mes=None,
             huellas[mes] = huella
 
     # Pesos de cada mes, calculados ANTES de procesar (ver _peso_mes_inicial).
-    pesos = {mes: _peso_mes_inicial(mes, huellas.get(mes), previas, final)
+    meses_presentes = _meses_presentes(final)
+    pesos = {mes: _peso_mes_inicial(mes, huellas.get(mes), previas, final,
+                                    meses_presentes)
              for mes in todos}
     peso_total = [sum(pesos.values()) + 1.0]   # +1: unir el archivo final
     peso_hecho = [sum(pesos[m] for m in sin_listar)]

@@ -494,8 +494,9 @@ def main():
            and not panel.lbl_detalle.isHidden(),
            "el detalle, en su propia linea de ancho completo, trae la fase "
            "y el resto del texto")
-        ok(panel.lbl_nota.text() == "TRABAJANDO… · 30 %",
-           "la nota de siempre se queda corta, con solo el porcentaje")
+        ok(panel.lbl_nota.text() == "AVANCE TOTAL · 30 %",
+           "la nota de siempre dice AVANCE TOTAL: no se confunde con el "
+           "porcentaje del mes, en el detalle de abajo")
 
         # cambiar de ficha y volver: la barra y el texto siguen como estaban
         panel.elegir("renamu_transparencia")
