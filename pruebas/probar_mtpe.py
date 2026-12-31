@@ -543,18 +543,21 @@ def probar_pesos_tabla_previa_sin_huellas(portal, callar):
            "(eso es lo que tardaba ~0,6 s por mes en la tabla real)")
         ok(all(p == mtpe.PESO_REUTILIZADO for p in pesos.values()),
            "cada uno de los 10 meses previos pesa como un reutilizado")
-        huella_nuevo = {"etag": "x", "bytes": 1_700_000_000}
-        peso_nuevo = mtpe._peso_mes_inicial(
-            "202011", huella_nuevo, {}, final, presentes)
-        peso_total = 10 * mtpe.PESO_REUTILIZADO + peso_nuevo + 1.0
-        frac_al_empezar = 10 * mtpe.PESO_REUTILIZADO / peso_total
-        ok(frac_al_empezar < 0.10,
-           f"con el tamanio real del mes nuevo, apenas se reutilizan los 10 "
-           f"meses previos la barra sigue baja ({frac_al_empezar:.3f}), no "
-           f"salta a ~86 %")
 
+        # el CSV sintetico, tan caro de bajar como uno real de 17 minutos
+        caro = 17 * 60 / (len(csv_mes("202011")) / 1e6)
+        seg_por_mb, mtpe.SEG_POR_MB_DESCARGA = mtpe.SEG_POR_MB_DESCARGA, caro
         avances = []
-        mtpe.obtener(tmp, general=lambda f, t: avances.append((f, t)), **callar)
+        try:
+            mtpe.obtener(tmp, general=lambda f, t: avances.append((f, t)),
+                         **callar)
+        finally:
+            mtpe.SEG_POR_MB_DESCARGA = seg_por_mb
+        al_empezar = next(f for f, t in avances
+                          if t.startswith("descargando 2020-11"))
+        ok(al_empezar < 0.10,
+           f"con 10 meses ya reutilizados y uno de 17 minutos por bajar, la "
+           f"barra sigue baja ({al_empezar:.3f}), no salta a ~86 %")
         fracciones = [f for f, _t in avances if f is not None]
         ok(all(a <= b for a, b in zip(fracciones, fracciones[1:])),
            "con una tabla previa sin huellas por mes, la fraccion sigue sin "
@@ -564,6 +567,24 @@ def probar_pesos_tabla_previa_sin_huellas(portal, callar):
         ok(sum(t.startswith("reutilizando") for t in textos) == 10,
            "los 10 meses de la tabla previa (sin huella propia) se "
            "clasifican como reutilizables, no como descargas")
+
+        # --- los mismos meses en una tabla que no se puede reutilizar --------
+        shutil.rmtree(tmp)
+        os.makedirs(tmp)
+        tabla_del_equipo(final, meses_previos,
+                         columnas=mtpe.COLUMNAS[:-1] + ["anio"])
+        avances = []
+        mtpe.SEG_POR_MB_DESCARGA = caro
+        try:
+            mtpe.obtener(tmp, general=lambda f, t: avances.append((f, t)),
+                         **callar)
+        finally:
+            mtpe.SEG_POR_MB_DESCARGA = seg_por_mb
+        tras_uno = next(f for f, t in avances
+                        if t.startswith("descargando 2020-02"))
+        ok(tras_uno < 0.20,
+           f"con otras columnas se bajan los 11 meses: al terminar el primero "
+           f"la barra va por ~1/11 ({tras_uno:.3f})")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

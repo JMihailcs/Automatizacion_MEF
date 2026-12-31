@@ -52,6 +52,7 @@ class TrabajadorFalso(QThread):
 
     def __init__(self, *args, **kw):
         self.pedido = kw
+        self.nueva = args[0]
         super().__init__(next(a for a in args
                               if isinstance(a, interfaz_qt.Ventana)))
         self.seguir = threading.Event()
@@ -76,7 +77,8 @@ def probar_ventana(app, tmp):
     """El boton de DATOS mientras corre algo, en la ventana de verdad."""
     originales = {n: getattr(interfaz_qt, n) for n in
                   ("Trabajador", "TrabajadorDerivadas", "TrabajadorPublicada",
-                   "TrabajadorMTPE")}
+                   "TrabajadorMTPE", "Descargador")}
+    pregunta = interfaz_qt.QMessageBox.question
     config, critico = flujo.CONFIG, interfaz_qt.QMessageBox.critical
     aviso, avisos = interfaz_qt.QMessageBox.warning, []
     info, informes = interfaz_qt.QMessageBox.information, []
@@ -297,6 +299,46 @@ def probar_ventana(app, tmp):
         terminar(app, hilos[-1], "fallo", "sin red")
         ok(boton.isEnabled() and detener.isHidden(),
            "si falla, tambien se libera")
+
+        # --- la poblacion: barra y detalle, con y sin tamanio conocido -------
+        nodo = interfaz_qt.NODO_POBLACION
+        v.datos.elegir("poblacion_distrital")
+        boton.click()
+        pob = hilos[-1]
+        pob.paso.emit(nodo, "curso", "poblacion_distrital")
+        pob.avance_poblacion.emit(1_000_000, 4_000_000)
+        ok(not v.barra.isHidden() and v.barra.maximum() == 100
+           and v.barra.value() == 25
+           and v.stepper.detalles[nodo - 1] == "1,0 de 4,0 MB",
+           "la poblacion muestra la barra al 25 % y cuanto lleva")
+        pob.avance_poblacion.emit(2_000_000, None)
+        ok(not v.barra.isHidden() and v.barra.maximum() == 0
+           and v.stepper.detalles[nodo - 1] == "2,0 MB",
+           "sin tamanio conocido: barra indeterminada y lo ya bajado")
+        pob.paso.emit(nodo, "hecho", "1 filas")
+        ok(v.barra.maximum() == 100,
+           "al pasar de paso, la barra deja de ser indeterminada")
+        pob.avance_poblacion.emit(2_000_000, None)
+        terminar(app, pob, "fallo", "sin red")
+        ok(v.barra.maximum() == 100, "y tampoco queda asi si falla")
+
+        # --- la version nueva: su avance se ve en la banda -------------------
+        interfaz_qt.QMessageBox.question = (
+            lambda *_: interfaz_qt.QMessageBox.StandardButton.Yes)
+        v._mostrar_banda({"version": "9.9.9", "bytes": 80_000_000})
+        normal = v.lbl_nueva.text()
+        v.btn_nueva.click()
+        desc = hilos[-1]
+        desc.progreso.emit(20_000_000, 80_000_000)
+        ok(v.lbl_nueva.text()
+           == "Descargando la versión 9.9.9 · 20 de 80 MB · 25 %",
+           "la banda dice cuanto va de la version nueva")
+        v._avance_version(30_000_000, 0)
+        ok(v.lbl_nueva.text() == "Descargando la versión 9.9.9 · 30 MB",
+           "sin tamanio conocido, solo lo que ya se bajo")
+        terminar(app, desc, "fallo", "sin red")
+        ok(v.lbl_nueva.text() == normal,
+           "si falla, la banda vuelve a su texto")
     finally:
         for h in hilos:
             h.final = h.final or ("fallo", ("x",))
@@ -309,6 +351,7 @@ def probar_ventana(app, tmp):
         app.processEvents()
         flujo.CONFIG = config
         interfaz_qt.QMessageBox.critical = critico
+        interfaz_qt.QMessageBox.question = pregunta
         interfaz_qt.QMessageBox.warning = aviso
         interfaz_qt.QMessageBox.information = info
         interfaz_qt.Ventana._buscar_actualizacion = buscar

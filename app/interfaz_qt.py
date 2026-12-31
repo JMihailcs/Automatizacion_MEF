@@ -1299,13 +1299,22 @@ class Ventana(QWidget):
         """Guarda en qué año va, porque el avance de bytes lo pisaría."""
         if numero == 2:
             self._ctx_anio = detalle if estado == "curso" else ""
+        self.barra.setRange(0, 100)
         self.stepper.marcar(numero, estado, detalle)
 
-    def _avance(self, hecho, total):
+    def _poner_barra(self, frac):
+        """La barra en `frac` (0..1), o indeterminada si es None."""
         self.barra.show()
+        if frac is None:
+            self.barra.setRange(0, 0)
+        else:
+            self.barra.setRange(0, 100)
+            self.barra.setValue(int(100 * frac))
+
+    def _avance(self, hecho, total):
         hecho, total = int(hecho), int(total)
         frac = hecho / max(total, 1)
-        self.barra.setValue(int(100 * frac))
+        self._poner_barra(frac)
         bytes_ = f"{tema.miles(hecho/1e6)} de {tema.miles(total/1e6)} MB"
         ctx = getattr(self, "_ctx_anio", "")
         self.stepper.detalles[1] = f"{ctx} · {bytes_}" if ctx else bytes_
@@ -1315,29 +1324,28 @@ class Ventana(QWidget):
         """El anillo del nodo 1, en CUI consultados y no en bytes."""
         hecho, total = int(hecho), int(total)
         frac = hecho / max(total, 1)
-        self.barra.show()
-        self.barra.setValue(int(100 * frac))
+        self._poner_barra(frac)
         self.stepper.detalles[0] = f"{tema.miles(hecho)} de {tema.miles(total)} CUI"
         self.stepper.avanzar(1, frac)
 
     def _avance_poblacion(self, hecho, total):
-        """El anillo del nodo Población, en bytes del archivo que se baja.
+        """La barra y el nodo Población, en bytes del archivo que se baja.
 
         `total` llega None cuando el servidor no manda Content-Length (el
         repositorio de GitHub si lo manda; el gob.pe tambien): entonces el
-        nodo se queda con el halo que late, nunca con un porcentaje inventado.
+        nodo se queda con el halo que late y la barra indeterminada, nunca
+        con un porcentaje inventado, y el detalle dice lo que ya se bajó.
         """
         hecho = int(hecho)
         total = int(total) if total else None
-        if total:
-            frac = hecho / max(total, 1)
-            self.stepper.detalles[NODO_POBLACION - 1] = (
-                f"{tema.miles(hecho/1e6)} de {tema.miles(total/1e6)} MB")
-            self.stepper.avanzar(NODO_POBLACION, frac)
-        else:
-            self.stepper.avanzar(NODO_POBLACION, None)
+        frac = hecho / total if total else None
+        self._poner_barra(frac)
+        self.stepper.detalles[NODO_POBLACION - 1] = _texto_avance_bytes(
+            hecho, total).removeprefix("descargando ")
+        self.stepper.avanzar(NODO_POBLACION, frac)
 
     def _soltar(self):
+        self.barra.setRange(0, 100)
         self.boton.setEnabled(True)
         self.periodo.setEnabled(True)
         self.btn_cancelar.setEnabled(True)
@@ -1474,9 +1482,7 @@ class Ventana(QWidget):
 
     def _mostrar_banda(self, nueva):
         self.nueva = nueva
-        self.lbl_nueva.setText(
-            f"Hay una versión nueva: {nueva['version']}   "
-            f"(tienes la {version.VERSION})")
+        self._texto_banda(nueva)
         self.banda.show()
 
     def _actualizar_ahora(self):
@@ -1492,10 +1498,31 @@ class Ventana(QWidget):
         self.boton.setEnabled(False)
         self._desc = Descargador(self.nueva, self)
         self._desc.progreso.connect(self._avance)
+        self._desc.progreso.connect(self._avance_version)
         self._desc.listo.connect(self._instalar)
-        self._desc.fallo.connect(lambda m: QMessageBox.critical(
-            self, "No se pudo actualizar", m))
+        self._desc.fallo.connect(self._fallo_version)
         self._desc.start()
+
+    def _avance_version(self, hecho, total):
+        """La descarga de la versión nueva, en la banda: se ve desde
+        cualquier sección. Sin total conocido, solo lo que ya se bajó."""
+        hecho, total = int(hecho), int(total or 0)
+        texto = f"Descargando la versión {self._desc.nueva['version']} · "
+        if total:
+            texto += (f"{tema.miles(hecho/1e6)} de {tema.miles(total/1e6)} MB"
+                      f" · {int(100 * hecho / total)} %")
+        else:
+            texto += f"{tema.miles(hecho/1e6)} MB"
+        self.lbl_nueva.setText(texto)
+
+    def _texto_banda(self, nueva):
+        self.lbl_nueva.setText(
+            f"Hay una versión nueva: {nueva['version']}   "
+            f"(tienes la {version.VERSION})")
+
+    def _fallo_version(self, msg):
+        self._texto_banda(self._desc.nueva)
+        QMessageBox.critical(self, "No se pudo actualizar", msg)
 
     def _instalar(self, ruta):
         actualizar.lanzar(ruta)

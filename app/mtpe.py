@@ -541,6 +541,7 @@ def _peso_descarga(bytes_):
 def _meses_presentes(final):
     """Los valores distintos de MES en el archivo final, leyendo SOLO esa
     columna: barato, y de sobra para clasificar pesos (ver _peso_mes_inicial).
+    Vacio si el archivo no tiene el esquema que procesar_mes reutiliza.
 
     _mes_de_la_tabla lee las 19 columnas y valida DEPARTAMENTO y MES fila por
     fila; llamarla una vez por mes para solo estimar un peso tardaba, medido
@@ -549,13 +550,11 @@ def _meses_presentes(final):
     valido de verdad, procesar_mes lo nota al procesarlo y `obtener` reestima
     su peso entonces (ver el llamado a fase() mas abajo).
     """
+    import pyarrow.compute as pc
     if not os.path.exists(final):
         return set()
-    try:
-        import pyarrow.parquet as pq
-        return set(pq.read_table(final, columns=["MES"])["MES"].to_pylist())
-    except Exception:
-        return set()
+    t = _leer_tabla(final, columns=["MES"])
+    return set() if t is None else set(pc.unique(t["MES"]).to_pylist())
 
 
 def _peso_mes_inicial(mes, huella, previas, final, meses_presentes):
