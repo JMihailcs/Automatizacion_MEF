@@ -3,6 +3,17 @@
 Lo que cambia en cada versión, en orden. El instalador toma de acá las notas
 que se ven dentro de la app, en ACTUALIZACIONES.
 
+## 1.8.0
+
+**La ficha «MTPE · Empleo formal» ya tiene su botón.** DESCARGAR y ACTUALIZAR
+bajan la planilla electrónica desde el portal de datos abiertos del Estado y
+se quedan solo con Cusco. Si en tu carpeta ya está la tabla del equipo,
+ACTUALIZAR la reutiliza y baja solo los meses que faltan (hoy, unos 18 GB, de
+2 a 4 horas); no borres `ultimo empleo formal.parquet`. Desde cero son unos
+116 GB y de 14 a 23 horas. Se puede DETENER: lo ya procesado queda y el
+próximo clic sigue desde ahí. Mientras baja, las demás fichas se pueden usar
+igual. Cerrá Power BI hasta que termine. La medida del informe no cambia.
+
 ## 1.7.0
 
 **Cada tabla de DATOS tiene su propio botón.** Ya no hace falta traer ningún
