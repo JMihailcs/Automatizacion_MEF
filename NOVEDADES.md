@@ -3,6 +3,15 @@
 Lo que cambia en cada versión, en orden. El instalador toma de acá las notas
 que se ven dentro de la app, en ACTUALIZACIONES.
 
+## 1.9.0
+
+**Todas las descargas muestran su progreso.** Cada vez que la aplicación baja
+algo, la ficha de DATOS tiene una barra con el avance, igual que en
+AUTOMATIZACIÓN. En «MTPE · Empleo formal» se ve en qué mes está, cuántos MB
+lleva y el avance total de la descarga. Las tablas fijas, los archivos de
+población y la actualización del programa también muestran la barra. No cambia
+ninguna tabla ni ninguna medida.
+
 ## 1.8.0
 
 **La ficha «MTPE · Empleo formal» ya tiene su botón.** DESCARGAR y ACTUALIZAR
