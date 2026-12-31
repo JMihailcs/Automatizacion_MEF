@@ -45,6 +45,24 @@ class RedPorUrl:
         return io.BytesIO(self.por_url[url])
 
 
+class RespuestaConTamanio(io.BytesIO):
+    """Como la respuesta real de urllib: trae `.headers` con Content-Length."""
+
+    def __init__(self, contenido):
+        super().__init__(contenido)
+        self.headers = {"Content-Length": str(len(contenido))}
+
+
+class RedConTamanio:
+    """Sirve bytes con Content-Length, para probar el avance por bytes."""
+
+    def __init__(self, contenido):
+        self.contenido = contenido
+
+    def __call__(self, url):
+        return RespuestaConTamanio(self.contenido)
+
+
 def sha(b):
     return hashlib.sha256(b).hexdigest()
 
@@ -234,6 +252,37 @@ def main():
         fuentes.bajar("http://x/b", malo, sha(bueno), avisar=None)
         ok(open(malo, "rb").read() == bueno,
            "un archivo local que no coincide se vuelve a bajar")
+
+        # --- avance por bytes: con Content-Length y sin el --------------------
+        grande = b"x" * (3 * fuentes.AVISO_CADA)
+        destino_grande = os.path.join(tmp, "c.bin")
+        fuentes._abrir = RedConTamanio(grande)
+        avances = []
+        fuentes.bajar("http://x/c", destino_grande, sha(grande), avisar=None,
+                      progreso=lambda h, t: avances.append((h, t)))
+        ok(bool(avances) and all(t == len(grande) for _h, t in avances)
+           and avances[-1][0] == len(grande),
+           "con Content-Length, el avance trae el total en bytes")
+        ok(all(avances[i][0] <= avances[i + 1][0]
+               for i in range(len(avances) - 1)),
+           "el avance por bytes nunca retrocede")
+
+        os.remove(destino_grande)
+        fuentes._abrir = Red(grande)     # io.BytesIO puro, sin .headers
+        avances_sin_total = []
+        fuentes.bajar("http://x/c", destino_grande, sha(grande), avisar=None,
+                      progreso=lambda h, t: avances_sin_total.append((h, t)))
+        ok(bool(avances_sin_total)
+           and all(t is None for _h, t in avances_sin_total),
+           "sin Content-Length, el avance no inventa un total")
+
+        fuentes._abrir = RedConTamanio(bueno)
+        otro = os.path.join(tmp, "d.bin")
+        avances_chico = []
+        fuentes.bajar("http://x/d", otro, sha(bueno), avisar=None,
+                      progreso=lambda h, t: avances_chico.append((h, t)))
+        ok(avances_chico and avances_chico[-1] == (len(bueno), len(bueno)),
+           "un archivo mas chico que AVISO_CADA igual avisa al terminar")
 
         # --- las tablas del repositorio ------------------------------------
         pub = os.path.join(RAIZ, "datos", "publicados")

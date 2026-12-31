@@ -40,6 +40,8 @@ def textos(panel):
 class TrabajadorFalso(QThread):
     """Ocupa el lugar de los hilos de la ventana: termina cuando se le dice."""
     avance = Signal(str)
+    avance_frac = Signal(object)
+    avance_poblacion = Signal(object, object)
     log = Signal(str)
     paso = Signal(int, str, str)
     progreso = Signal(object, object)
@@ -476,6 +478,53 @@ def main():
            "mientras trabaja, el boton queda deshabilitado")
         panel.ocupar(False)
         ok(panel.btn_act.isEnabled(), "y se habilita al terminar")
+
+        # --- la barra de progreso EN la tarjeta (MTPE y repositorio) -------
+        panel.elegir("mtpe_empleo")
+        ok(panel.barra.isHidden(), "sin descarga, la barra esta escondida")
+        panel.ocupar_mtpe(True)
+        ok(not panel.barra.isHidden() and panel.barra.minimum() == 0
+           and panel.barra.maximum() == 0,
+           "al arrancar, sin fraccion todavia: barra indeterminada")
+        panel.poner_avance_frac(0.3)
+        ok(panel.barra.maximum() == 1000
+           and panel.barra.value() == 300, "con fraccion, barra determinada")
+        panel.poner_avance("MTPE · DESCARGANDO 202001 (1 DE 2) · 30 %")
+        ok(panel.lbl_nota.text() == "MTPE · DESCARGANDO 202001 (1 DE 2) · 30 %",
+           "el texto de abajo de la barra trae la fase y el detalle")
+
+        # cambiar de ficha y volver: la barra y el texto siguen como estaban
+        panel.elegir("renamu_transparencia")
+        ok(panel.barra.isHidden(),
+           "en otra ficha no se ve la barra de una descarga ajena")
+        panel.elegir("mtpe_empleo")
+        ok(not panel.barra.isHidden() and panel.barra.value() == 300
+           and panel.lbl_nota.text() ==
+           "MTPE · DESCARGANDO 202001 (1 DE 2) · 30 %",
+           "al volver a la ficha, la barra y el texto siguen correctos")
+        panel.poner_avance_frac(0.7)
+        ok(panel.barra.value() == 700, "sigue avanzando sin retroceder")
+        panel.ocupar_mtpe(False)
+        ok(panel.barra.isHidden(), "al terminar, la barra se va")
+
+        # --- una tabla del repositorio: progreso por bytes, con clave propia
+        panel.elegir("renamu_transparencia")
+        panel.ocupar_en_tarjeta("renamu_transparencia", True)
+        ok(not panel.barra.isHidden() and panel.barra.minimum() == 0
+           and panel.barra.maximum() == 0,
+           "al arrancar una tabla del repositorio: barra indeterminada")
+        panel.avanzar_en_tarjeta("renamu_transparencia", 0.5)
+        ok(panel.barra.value() == 500
+           and panel.lbl_nota.text() == "TRABAJANDO… · 50 %",
+           "con Content-Length, barra determinada y el texto trae el porcentaje")
+        panel.elegir("mtpe_empleo")
+        ok(panel.barra.isHidden(),
+           "en otra ficha no se ve la barra de la descarga del repositorio")
+        panel.elegir("renamu_transparencia")
+        ok(panel.barra.value() == 500,
+           "al volver, la tabla del repositorio sigue con su avance")
+        panel.ocupar_en_tarjeta("renamu_transparencia", False)
+        ok(panel.barra.isHidden(), "y al terminar tambien se va")
         panel.close()
 
         def sin_red(_url):

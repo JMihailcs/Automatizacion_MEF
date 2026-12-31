@@ -182,20 +182,24 @@ def vigente(ruta):
     return meta.get(b"version_fuentes") == marca(FUENTES).encode()
 
 
-def construir(destino, crudos, avisar=print, cancelado=None, fuentes_=None):
+def construir(destino, crudos, avisar=print, cancelado=None, fuentes_=None,
+              progreso=None):
     """Baja cada fuente (si falta), la lee y escribe poblacion_distrital.parquet.
 
     Solo Cusco y solo filas de distrito. La provincia de cada distrito sale
     de las filas de provincia del mismo cuadro, por ubigeo. Si una descarga
     falla, o a un tramo le falta un año, se detiene SIN escribir: el canon
     per capita no debe quedar con años sin poblacion sin que nadie lo note.
+
+    `progreso(hecho, total)`: bytes de la fuente que se esta bajando ahora.
     """
     import pyarrow as pa, pyarrow.parquet as pq
     avisar = avisar or (lambda *_: None)
     filas = []
     for fu in (fuentes_ or FUENTES):
         ruta = fuentes.bajar(fu.url, os.path.join(crudos, fu.archivo),
-                             fu.sha256, avisar=avisar, cancelado=cancelado)
+                             fu.sha256, avisar=avisar, cancelado=cancelado,
+                             progreso=progreso)
         leidas = fu.leer(ruta)
         provincias = {ub[:4]: nombre_mef(n) for ub, n, *_ in leidas
                       if ub.endswith("00") and not ub.endswith("0000")}

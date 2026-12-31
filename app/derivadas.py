@@ -588,12 +588,17 @@ def insumos(pedidas=None):
 
 def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
            cancelado=None, progreso=None, consultar_banco=True, tablas=None,
-           refrescar_banco=False):
+           refrescar_banco=False, progreso_poblacion=None):
     """Regenera las tablas derivadas desde los parquet del MEF.
 
     `tablas`: solo esas (y lo que necesiten); None = todas. Lo unico que sale
     a la red es el Banco de Inversiones y, la primera vez, los dos
     archivos de poblacion (repositorio e INEI).
+
+    `progreso(hecho, total)`: CUI consultados del Banco de Inversiones.
+    `progreso_poblacion(hecho, total)`: bytes del archivo de poblacion que se
+    esta bajando. Van por canales separados: no son la misma unidad y
+    mezclarlas confundiria el nodo del grafo que esta en curso.
 
     `refrescar_banco`: vuelve a consultar tambien los proyectos del Banco de
     Inversiones que pueden haber cambiado (unos 25 minutos). Solo lo pide el
@@ -669,7 +674,7 @@ def correr(ingreso, gasto, carpeta=None, banco=None, avisar=print, paso=None,
                                                      avisar=avisar)),
         ("poblacion_distrital", lambda: __import__("poblacion").construir(
             ruta("poblacion_distrital"), os.path.join(carpeta, "crudos"),
-            avisar=avisar, cancelado=cancelado)),
+            avisar=avisar, cancelado=cancelado, progreso=progreso_poblacion)),
         ("canon_per_capita", lambda: canon_per_capita(
             ingreso, ruta("poblacion_distrital"), ruta("canon_per_capita"),
             avisar=avisar)),

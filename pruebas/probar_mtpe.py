@@ -437,6 +437,68 @@ def probar_red_y_portal(portal, callar):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def probar_avance_general(portal, callar):
+    """El avance GENERAL (`general`) de mtpe.obtener: fases, texto y pesos.
+
+    Un mes reutilizado no cuenta como uno descargado (ver PESO_REUTILIZADO y
+    PESO_DESCARGA), la fraccion nunca retrocede y nunca se inventa un
+    porcentaje mientras solo se esta consultando.
+    """
+    tmp = tempfile.mkdtemp(prefix="mtpe_general")
+    final = mtpe.destino(tmp)
+    try:
+        portal.archivos.clear()
+        portal.poner("202001", csv_mes("202001"), "g1")
+        portal.poner("202002", csv_mes("202002"), "g2")
+
+        avances = []
+        r = mtpe.obtener(tmp, general=lambda f, t: avances.append((f, t)),
+                         **callar)
+        fracciones = [f for f, _t in avances if f is not None]
+        ok(bool(avances) and fracciones,
+           "la descarga completa deja avances con fraccion")
+        ok(all(a <= b for a, b in zip(fracciones, fracciones[1:])),
+           "la fraccion general nunca retrocede")
+        ok(fracciones[0] >= 0.0 and fracciones[-1] == 1.0,
+           "empieza en 0 o mas y termina exactamente en 1.0")
+        ok(any(f is None for f, _t in avances[:3]),
+           "mientras solo consulta, la fraccion es None (indeterminada)")
+        textos = [t for _f, t in avances]
+        ok(any("descargando" in t and "%" in t for t in textos),
+           "al bajar un mes, el texto trae el detalle en bytes y porcentaje")
+        ok(any("procesando" in t for t in textos),
+           "hay una fase de procesando, despues de bajar el CSV")
+        ok(any("uniendo el archivo final" in t for t in textos),
+           "al final se avisa que se une el archivo")
+        ok(textos[-1] == "listo", "la ultima fase dice listo")
+
+        # --- ACTUALIZAR sin novedades: al dia, sin pretender trabajo ---------
+        avances2 = []
+        r2 = mtpe.obtener(tmp, general=lambda f, t: avances2.append((f, t)),
+                          **callar)
+        ok(r2["al_dia"] and avances2 and avances2[-1] == (1.0, "al día: no "
+           "hace falta bajar nada"),
+           "al dia: una sola fraccion, en 1.0, sin fases de descarga")
+
+        # --- un mes nuevo junto a los ya reutilizables -----------------------
+        portal.poner("202003", csv_mes("202003"), "g3")
+        avances3 = []
+        mtpe.obtener(tmp, general=lambda f, t: avances3.append((f, t)),
+                     **callar)
+        textos3 = [t for _f, t in avances3]
+        ok(any("reutilizando" in t for t in textos3),
+           "los meses que ya estaban se marcan como reutilizando")
+        ok(any("descargando" in t for t in textos3),
+           "el mes nuevo se marca como descargando")
+        fracciones3 = [f for f, _t in avances3 if f is not None]
+        ok(all(a <= b for a, b in zip(fracciones3, fracciones3[1:]))
+           and fracciones3[-1] == 1.0,
+           "con una mezcla de reutilizados y nuevos, la fraccion sigue sin "
+           "retroceder y llega a 1.0")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     portal = Portal()
     api, dormir = mtpe.API, descargar._dormir
@@ -668,6 +730,7 @@ def main():
         probar_tabla_previa(portal, callar)
         probar_red_y_portal(portal, callar)
         probar_malformado(tmp)
+        probar_avance_general(portal, callar)
 
         # --- la ficha -------------------------------------------------------------
         d = catalogo.POR_CLAVE["mtpe_empleo"]

@@ -22,6 +22,7 @@ from cancelar import revisar
 AGENTE = "automatizacion-mef/1.0 (Camara de Comercio del Cusco)"
 ESPERA = 60
 TROZO = 1 << 16
+AVISO_CADA = 1 << 18   # cada cuanto se informa el avance: no inundar la UI
 
 
 class HuellaDistinta(RuntimeError):
@@ -34,11 +35,33 @@ def _abrir(url):
     return urllib.request.urlopen(req, timeout=ESPERA)
 
 
-def _trozos(url, nombre):
-    """Los bytes de `url`. Si falla la red, dice que archivo y que servidor."""
+def _trozos(url, nombre, progreso=None):
+    """Los bytes de `url`. Si falla la red, dice que archivo y que servidor.
+
+    `progreso(hecho, total)`: `total` es el Content-Length de la respuesta, o
+    None si el servidor no lo manda (entonces toca una barra indeterminada,
+    nunca un porcentaje inventado). Las pruebas reemplazan `_abrir` por algo
+    que devuelve `io.BytesIO`, sin `.headers`: por eso `total` se cae a None
+    en vez de reventar.
+    """
     try:
         with _abrir(url) as r:
-            yield from iter(lambda: r.read(TROZO), b"")
+            cab = getattr(r, "headers", None)
+            total = None
+            if cab is not None:
+                try:
+                    total = int(cab.get("Content-Length") or 0) or None
+                except (TypeError, ValueError):
+                    total = None
+            hecho, ultimo_aviso = 0, 0
+            for trozo in iter(lambda: r.read(TROZO), b""):
+                hecho += len(trozo)
+                if progreso and hecho - ultimo_aviso >= AVISO_CADA:
+                    ultimo_aviso = hecho
+                    progreso(hecho, total)
+                yield trozo
+            if progreso:
+                progreso(hecho, total)
     except (OSError, http.client.HTTPException) as e:
         servidor = urllib.parse.urlsplit(url).hostname
         raise RuntimeError(
@@ -55,10 +78,12 @@ def huella(ruta):
     return h.hexdigest()
 
 
-def bajar(url, destino, sha256, avisar=print, cancelado=None):
+def bajar(url, destino, sha256, avisar=print, cancelado=None, progreso=None):
     """Deja `destino` con el contenido de `url`, solo si su SHA-256 es el esperado.
 
     Si `destino` ya existe y coincide, no sale a la red. Devuelve la ruta.
+    `progreso(hecho, total)`: bytes bajados; `total` es None si el servidor
+    no manda Content-Length (barra indeterminada en vez de un porcentaje).
     """
     avisar = avisar or (lambda *_: None)
     if os.path.exists(destino) and huella(destino) == sha256:
@@ -69,7 +94,7 @@ def bajar(url, destino, sha256, avisar=print, cancelado=None):
     h = hashlib.sha256()
     try:
         with open(tmp, "wb") as f:
-            for trozo in _trozos(url, os.path.basename(destino)):
+            for trozo in _trozos(url, os.path.basename(destino), progreso):
                 revisar(cancelado)
                 h.update(trozo)
                 f.write(trozo)
@@ -129,7 +154,7 @@ def es_la_publicada(clave, ruta):
         return False
 
 
-def bajar_publicada(clave, carpeta, avisar=print, cancelado=None):
+def bajar_publicada(clave, carpeta, avisar=print, cancelado=None, progreso=None):
     p = PUBLICADAS[clave]
     return bajar(p.url, os.path.join(carpeta, p.archivo), p.sha256,
-                 avisar=avisar, cancelado=cancelado)
+                 avisar=avisar, cancelado=cancelado, progreso=progreso)
