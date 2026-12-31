@@ -5,12 +5,7 @@ que se ven dentro de la app, en ACTUALIZACIONES.
 
 ## 1.9.0
 
-**Todas las descargas muestran su progreso.** Cada vez que la aplicación baja
-algo, la ficha de DATOS tiene una barra con el avance, igual que en
-AUTOMATIZACIÓN. En «MTPE · Empleo formal» se ve en qué mes está, cuántos MB
-lleva y el avance total de la descarga. Las tablas fijas, los archivos de
-población y la actualización del programa también muestran la barra. No cambia
-ninguna tabla ni ninguna medida.
+**Todas las descargas muestran su avance.** «MTPE · Empleo formal» y las tablas fijas tienen una barra en su propia ficha de DATOS. En la del MTPE se ve qué está haciendo, en qué mes va, cuántos MB lleva y el avance total. Los archivos de población muestran la barra y los MB en AUTOMATIZACIONES. La actualización del programa dice cuánto lleva en el aviso de versión nueva. No cambia ninguna tabla ni ninguna medida.
 
 ## 1.8.0
 
