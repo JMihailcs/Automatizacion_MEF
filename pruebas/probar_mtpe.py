@@ -437,6 +437,158 @@ def probar_red_y_portal(portal, callar):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def probar_avance_general(portal, callar):
+    """El avance GENERAL (`general`) de mtpe.obtener: fases, texto y pesos.
+
+    Un mes reutilizado no cuenta como uno descargado (ver PESO_REUTILIZADO y
+    PESO_DESCARGA), la fraccion nunca retrocede y nunca se inventa un
+    porcentaje mientras solo se esta consultando.
+    """
+    tmp = tempfile.mkdtemp(prefix="mtpe_general")
+    final = mtpe.destino(tmp)
+    try:
+        portal.archivos.clear()
+        portal.poner("202001", csv_mes("202001"), "g1")
+        portal.poner("202002", csv_mes("202002"), "g2")
+
+        avances = []
+        r = mtpe.obtener(tmp, general=lambda f, t: avances.append((f, t)),
+                         **callar)
+        fracciones = [f for f, _t in avances if f is not None]
+        ok(bool(avances) and fracciones,
+           "la descarga completa deja avances con fraccion")
+        ok(all(a <= b for a, b in zip(fracciones, fracciones[1:])),
+           "la fraccion general nunca retrocede")
+        ok(fracciones[0] >= 0.0 and fracciones[-1] == 1.0,
+           "empieza en 0 o mas y termina exactamente en 1.0")
+        ok(any(f is None for f, _t in avances[:3]),
+           "mientras solo consulta, la fraccion es None (indeterminada)")
+        textos = [t for _f, t in avances]
+        ok(any("descargando" in t and "%" in t for t in textos),
+           "al bajar un mes, el texto trae el detalle en bytes y porcentaje")
+        ok(any("procesando" in t for t in textos),
+           "hay una fase de procesando, despues de bajar el CSV")
+        ok(any("uniendo el archivo final" in t for t in textos),
+           "al final se avisa que se une el archivo")
+        ok(textos[-1] == "listo", "la ultima fase dice listo")
+
+        # --- ACTUALIZAR sin novedades: al dia, sin pretender trabajo ---------
+        avances2 = []
+        r2 = mtpe.obtener(tmp, general=lambda f, t: avances2.append((f, t)),
+                          **callar)
+        ok(r2["al_dia"] and avances2 and avances2[-1] == (1.0, "al día: no "
+           "hace falta bajar nada"),
+           "al dia: una sola fraccion, en 1.0, sin fases de descarga")
+
+        # --- un mes nuevo junto a los ya reutilizables -----------------------
+        portal.poner("202003", csv_mes("202003"), "g3")
+        avances3 = []
+        mtpe.obtener(tmp, general=lambda f, t: avances3.append((f, t)),
+                     **callar)
+        textos3 = [t for _f, t in avances3]
+        ok(any("reutilizando" in t for t in textos3),
+           "los meses que ya estaban se marcan como reutilizando")
+        ok(any("descargando" in t for t in textos3),
+           "el mes nuevo se marca como descargando")
+        fracciones3 = [f for f, _t in avances3 if f is not None]
+        ok(all(a <= b for a, b in zip(fracciones3, fracciones3[1:]))
+           and fracciones3[-1] == 1.0,
+           "con una mezcla de reutilizados y nuevos, la fraccion sigue sin "
+           "retroceder y llega a 1.0")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def probar_pesos_tabla_previa_sin_huellas(portal, callar):
+    """El caso real: la tabla del equipo no trae huella por mes.
+
+    `previas` (huellas_del_final) sale vacia para cada uno de sus meses, asi
+    que no alcanza con comparar huellas para saber que se va a reutilizar: hay
+    que mirar tambien si el mes esta en esa tabla (el caso 'previo'). Si no se
+    clasifican bien, la barra saltaria a ~86% apenas terminan los 'previo' y
+    se quedaria ahi horas: lo que se reporto y hay que evitar.
+    """
+    tmp = tempfile.mkdtemp(prefix="mtpe_pesos_previa")
+    final = mtpe.destino(tmp)
+    try:
+        portal.archivos.clear()
+        meses_previos = [f"2020{m:02d}" for m in range(1, 11)]   # 10 meses
+        for mes in meses_previos:
+            portal.poner(mes, csv_mes(mes), f"fijo-{mes}")
+        # sin metadata mtpe_meses: como la tabla del equipo de verdad
+        tabla_del_equipo(final, meses_previos)
+        portal.poner("202011", csv_mes("202011"), "nuevo-1")   # 1 mes nuevo
+
+        # el peso en si, ANTES de bajar nada (obtener() reescribe `final` con
+        # los 11 meses al terminar, asi que esto tiene que mirarse antes: una
+        # vez reescrito, "202011" ya estaria en la tabla y dejaria de ser el
+        # caso que se quiere probar). Con un tamanio real (1,7 GB) y no el de
+        # estos CSV sinteticos (de unos pocos cientos de bytes): sin esto, 10
+        # meses 'descarga' terminarian antes que uno real y la barra
+        # saltaria a ~86% apenas se reutilizan, para quedarse ahi horas.
+        presentes = mtpe._meses_presentes(final)
+        ok(presentes == set(meses_previos),
+           "_meses_presentes lee solo la columna MES, sin validar cada mes")
+        original_validar = mtpe._mes_de_la_tabla
+        llamadas = []
+        mtpe._mes_de_la_tabla = lambda *a, **k: (
+            llamadas.append(1), original_validar(*a, **k))[1]
+        try:
+            pesos = {mes: mtpe._peso_mes_inicial(mes, None, {}, final, presentes)
+                     for mes in meses_previos}
+        finally:
+            mtpe._mes_de_la_tabla = original_validar
+        ok(not llamadas,
+           "clasificar los pesos no vuelve a leer y validar cada mes entero "
+           "(eso es lo que tardaba ~0,6 s por mes en la tabla real)")
+        ok(all(p == mtpe.PESO_REUTILIZADO for p in pesos.values()),
+           "cada uno de los 10 meses previos pesa como un reutilizado")
+
+        # el CSV sintetico, tan caro de bajar como uno real de 17 minutos
+        caro = 17 * 60 / (len(csv_mes("202011")) / 1e6)
+        seg_por_mb, mtpe.SEG_POR_MB_DESCARGA = mtpe.SEG_POR_MB_DESCARGA, caro
+        avances = []
+        try:
+            mtpe.obtener(tmp, general=lambda f, t: avances.append((f, t)),
+                         **callar)
+        finally:
+            mtpe.SEG_POR_MB_DESCARGA = seg_por_mb
+        al_empezar = next(f for f, t in avances
+                          if t.startswith("descargando 2020-11"))
+        ok(al_empezar < 0.10,
+           f"con 10 meses ya reutilizados y uno de 17 minutos por bajar, la "
+           f"barra sigue baja ({al_empezar:.3f}), no salta a ~86 %")
+        fracciones = [f for f, _t in avances if f is not None]
+        ok(all(a <= b for a, b in zip(fracciones, fracciones[1:])),
+           "con una tabla previa sin huellas por mes, la fraccion sigue sin "
+           "retroceder")
+        ok(fracciones[-1] == 1.0, "y termina en 1.0")
+        textos = [t for _f, t in avances]
+        ok(sum(t.startswith("reutilizando") for t in textos) == 10,
+           "los 10 meses de la tabla previa (sin huella propia) se "
+           "clasifican como reutilizables, no como descargas")
+
+        # --- los mismos meses en una tabla que no se puede reutilizar --------
+        shutil.rmtree(tmp)
+        os.makedirs(tmp)
+        tabla_del_equipo(final, meses_previos,
+                         columnas=mtpe.COLUMNAS[:-1] + ["anio"])
+        avances = []
+        mtpe.SEG_POR_MB_DESCARGA = caro
+        try:
+            mtpe.obtener(tmp, general=lambda f, t: avances.append((f, t)),
+                         **callar)
+        finally:
+            mtpe.SEG_POR_MB_DESCARGA = seg_por_mb
+        tras_uno = next(f for f, t in avances
+                        if t.startswith("descargando 2020-02"))
+        ok(tras_uno < 0.20,
+           f"con otras columnas se bajan los 11 meses: al terminar el primero "
+           f"la barra va por ~1/11 ({tras_uno:.3f})")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     portal = Portal()
     api, dormir = mtpe.API, descargar._dormir
@@ -668,6 +820,8 @@ def main():
         probar_tabla_previa(portal, callar)
         probar_red_y_portal(portal, callar)
         probar_malformado(tmp)
+        probar_avance_general(portal, callar)
+        probar_pesos_tabla_previa_sin_huellas(portal, callar)
 
         # --- la ficha -------------------------------------------------------------
         d = catalogo.POR_CLAVE["mtpe_empleo"]

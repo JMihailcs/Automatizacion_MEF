@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 from PySide6.QtCore import QEvent, QThread, Signal
 from PySide6.QtWidgets import QApplication, QLabel
 
-import flujo, fuentes, interfaz_qt, poblacion
+import catalogo, flujo, fuentes, interfaz_qt, poblacion
 from panel_datos import PanelDatos
 
 fallos = []
@@ -40,6 +40,8 @@ def textos(panel):
 class TrabajadorFalso(QThread):
     """Ocupa el lugar de los hilos de la ventana: termina cuando se le dice."""
     avance = Signal(str)
+    avance_frac = Signal(object)
+    avance_poblacion = Signal(object, object)
     log = Signal(str)
     paso = Signal(int, str, str)
     progreso = Signal(object, object)
@@ -50,6 +52,7 @@ class TrabajadorFalso(QThread):
 
     def __init__(self, *args, **kw):
         self.pedido = kw
+        self.nueva = args[0]
         super().__init__(next(a for a in args
                               if isinstance(a, interfaz_qt.Ventana)))
         self.seguir = threading.Event()
@@ -74,7 +77,8 @@ def probar_ventana(app, tmp):
     """El boton de DATOS mientras corre algo, en la ventana de verdad."""
     originales = {n: getattr(interfaz_qt, n) for n in
                   ("Trabajador", "TrabajadorDerivadas", "TrabajadorPublicada",
-                   "TrabajadorMTPE")}
+                   "TrabajadorMTPE", "Descargador")}
+    pregunta = interfaz_qt.QMessageBox.question
     config, critico = flujo.CONFIG, interfaz_qt.QMessageBox.critical
     aviso, avisos = interfaz_qt.QMessageBox.warning, []
     info, informes = interfaz_qt.QMessageBox.information, []
@@ -230,8 +234,8 @@ def probar_ventana(app, tmp):
            "pantalla")
         mt.avance.emit("MTPE · MES 2021-03 · 15 DE 72 · 40 %")
         app.processEvents()
-        ok(v.datos.lbl_nota.text() == "MTPE · MES 2021-03 · 15 DE 72 · 40 %",
-           "la nota dice por que mes va")
+        ok(v.datos.lbl_detalle.text() == "MTPE · MES 2021-03 · 15 DE 72 · 40 %",
+           "el detalle, en su propia linea, dice por que mes va")
         v.datos.elegir("renamu_transparencia")
         ok(detener.isHidden(), "DETENER solo aparece en la ficha del MTPE")
 
@@ -262,7 +266,7 @@ def probar_ventana(app, tmp):
         v._actualizar_desde_datos()
         ok(not boton.isEnabled() and len(hilos) == antes and mt.isRunning()
            and not detener.isHidden() and detener.isEnabled()
-           and v.datos.lbl_nota.text() ==
+           and v.datos.lbl_detalle.text() ==
            "MTPE · MES 2021-03 · 15 DE 72 · 40 %",
            "la ficha del MTPE sigue ocupada, con su avance y DETENER, y no "
            "arranca una segunda descarga")
@@ -295,6 +299,64 @@ def probar_ventana(app, tmp):
         terminar(app, hilos[-1], "fallo", "sin red")
         ok(boton.isEnabled() and detener.isHidden(),
            "si falla, tambien se libera")
+
+        # --- la poblacion: barra y detalle, con y sin tamanio conocido -------
+        nodo = interfaz_qt.NODO_POBLACION
+        v.datos.elegir("poblacion_distrital")
+        boton.click()
+        pob = hilos[-1]
+        pob.progreso.emit(5_000, 10_000)
+        ok(v.barra.value() == 50 and v.stepper.detalles[0].endswith("CUI")
+           and v.stepper.detalles[1] == "" and v.stepper.avances[1] is None,
+           "los CUI del Banco avanzan su nodo y no tocan el siguiente")
+        pob.paso.emit(nodo, "curso", "poblacion_distrital")
+        pob.avance_poblacion.emit(1_000_000, 4_000_000)
+        ok(not v.barra.isHidden() and v.barra.maximum() == 100
+           and v.barra.value() == 25
+           and v.stepper.detalles[nodo - 1] == "1,0 de 4,0 MB",
+           "la poblacion muestra la barra al 25 % y cuanto lleva")
+        pob.avance_poblacion.emit(2_000_000, None)
+        ok(not v.barra.isHidden() and v.barra.maximum() == 0
+           and v.stepper.detalles[nodo - 1] == "2,0 MB",
+           "sin tamanio conocido: barra indeterminada y lo ya bajado")
+        pob.paso.emit(nodo, "hecho", "1 filas")
+        ok(v.barra.maximum() == 100,
+           "al pasar de paso, la barra deja de ser indeterminada")
+        pob.avance_poblacion.emit(2_000_000, None)
+        terminar(app, pob, "fallo", "sin red")
+        ok(v.barra.maximum() == 100, "y tampoco queda asi si falla")
+
+        # --- la version nueva: su avance se ve en la banda -------------------
+        interfaz_qt.QMessageBox.question = (
+            lambda *_: interfaz_qt.QMessageBox.StandardButton.Yes)
+        v._mostrar_banda({"version": "9.9.9", "bytes": 80_000_000})
+        normal = v.lbl_nueva.text()
+        v.btn_nueva.click()
+        desc = hilos[-1]
+        desc.progreso.emit(20_000_000, 80_000_000)
+        ok(v.lbl_nueva.text()
+           == "Descargando la versión 9.9.9 · 20 de 80 MB · 25 %",
+           "la banda dice cuanto va de la version nueva")
+        v._avance_version(30_000_000, 0)
+        ok(v.lbl_nueva.text() == "Descargando la versión 9.9.9 · 30 MB",
+           "sin tamanio conocido, solo lo que ya se bajo")
+        terminar(app, desc, "fallo", "sin red")
+        ok(v.lbl_nueva.text() == normal,
+           "si falla, la banda vuelve a su texto")
+        ok(v.btn_nueva.isEnabled() and v.boton.isEnabled()
+           and v.barra.isHidden(),
+           "y se puede reintentar o correr una automatizacion")
+
+        v.datos.elegir("poblacion_distrital")
+        boton.click()
+        auto = hilos[-1]
+        auto.avance_poblacion.emit(1_000_000, 4_000_000)
+        v.btn_nueva.click()
+        terminar(app, hilos[-1], "fallo", "sin red")
+        ok(v.btn_nueva.isEnabled() and not v.boton.isEnabled()
+           and not v.barra.isHidden(),
+           "con una automatizacion corriendo, su boton y su barra no cambian")
+        terminar(app, auto, "cancelado")
     finally:
         for h in hilos:
             h.final = h.final or ("fallo", ("x",))
@@ -307,6 +369,7 @@ def probar_ventana(app, tmp):
         app.processEvents()
         flujo.CONFIG = config
         interfaz_qt.QMessageBox.critical = critico
+        interfaz_qt.QMessageBox.question = pregunta
         interfaz_qt.QMessageBox.warning = aviso
         interfaz_qt.QMessageBox.information = info
         interfaz_qt.Ventana._buscar_actualizacion = buscar
@@ -476,6 +539,78 @@ def main():
            "mientras trabaja, el boton queda deshabilitado")
         panel.ocupar(False)
         ok(panel.btn_act.isEnabled(), "y se habilita al terminar")
+
+        # --- la barra de progreso EN la tarjeta (MTPE y repositorio) -------
+        panel.elegir("mtpe_empleo")
+        ok(panel.barra.isHidden(), "sin descarga, la barra esta escondida")
+        panel.ocupar_mtpe(True)
+        ok(not panel.barra.isHidden() and panel.barra.minimum() == 0
+           and panel.barra.maximum() == 0,
+           "al arrancar, sin fraccion todavia: barra indeterminada")
+        panel.poner_avance_frac(0.3)
+        ok(panel.barra.maximum() == 1000
+           and panel.barra.value() == 300, "con fraccion, barra determinada")
+        panel.poner_avance("MTPE · DESCARGANDO 202001 (1 DE 2) · 30 %")
+        ok(panel.lbl_detalle.text() == "MTPE · DESCARGANDO 202001 (1 DE 2) · 30 %"
+           and not panel.lbl_detalle.isHidden(),
+           "el detalle, en su propia linea de ancho completo, trae la fase "
+           "y el resto del texto")
+        ok("DESCARGANDO 202001 (1 DE 2) · 30 %" in panel.lbl_detalle.toolTip(),
+           "y al pasar el mouse se lee entero aunque salga cortado")
+        ok(panel.lbl_nota.text() == "AVANCE TOTAL · 30 %",
+           "la nota de siempre dice AVANCE TOTAL: no se confunde con el "
+           "porcentaje del mes, en el detalle de abajo")
+
+        # cambiar de ficha y volver: la barra y el texto siguen como estaban
+        panel.elegir("renamu_transparencia")
+        ok(panel.barra.isHidden() and panel.lbl_detalle.isHidden(),
+           "en otra ficha no se ve la barra ni el detalle de una descarga ajena")
+        panel.elegir("mtpe_empleo")
+        ok(not panel.barra.isHidden() and panel.barra.value() == 300
+           and panel.lbl_detalle.text() ==
+           "MTPE · DESCARGANDO 202001 (1 DE 2) · 30 %",
+           "al volver a la ficha, la barra y el detalle siguen correctos")
+        panel.poner_avance_frac(0.7)
+        ok(panel.barra.value() == 700, "sigue avanzando sin retroceder")
+        panel.ocupar_mtpe(False)
+        ok(panel.barra.isHidden() and panel.lbl_detalle.isHidden(),
+           "al terminar, la barra y el detalle se van")
+
+        # --- una tabla del repositorio: progreso por bytes, con clave propia
+        panel.elegir("renamu_transparencia")
+        panel.ocupar_en_tarjeta("renamu_transparencia", True)
+        ok(not panel.barra.isHidden() and panel.barra.minimum() == 0
+           and panel.barra.maximum() == 0,
+           "al arrancar una tabla del repositorio: barra indeterminada")
+        panel.avanzar_en_tarjeta("renamu_transparencia", 0.5)
+        ok(panel.barra.value() == 500
+           and panel.lbl_nota.text() == "TRABAJANDO… · 50 %",
+           "con Content-Length, barra determinada y el texto trae el porcentaje")
+        panel.elegir("mtpe_empleo")
+        ok(panel.barra.isHidden(),
+           "en otra ficha no se ve la barra de la descarga del repositorio")
+        panel.elegir("renamu_transparencia")
+        ok(panel.barra.value() == 500,
+           "al volver, la tabla del repositorio sigue con su avance")
+        panel.ocupar_en_tarjeta("renamu_transparencia", False)
+        ok(panel.barra.isHidden(), "y al terminar tambien se va")
+
+        # --- cada avance NO vuelve a mirar el disco (solo arrancar/terminar)
+        panel.elegir("mtpe_empleo")
+        panel.ocupar_mtpe(True)
+        llamadas = []
+        original_accion = catalogo.accion
+        catalogo.accion = lambda *a, **k: (llamadas.append(1), original_accion(*a, **k))[1]
+        try:
+            antes = len(llamadas)
+            for i in range(5):
+                panel.poner_avance_frac(i / 5)
+                panel.poner_avance(f"MTPE · paso {i}")
+            ok(len(llamadas) == antes,
+               "cada avance (fraccion y texto) no toca catalogo.accion")
+        finally:
+            catalogo.accion = original_accion
+        panel.ocupar_mtpe(False)
         panel.close()
 
         def sin_red(_url):
@@ -492,6 +627,16 @@ def main():
            and "renamu_indice_transparencia.parquet" in mensajes[0]
            and "MEF" not in mensajes[0],
            "sin red, el error nombra el archivo y GitHub, no el MEF")
+
+        # --- el texto de bytes de una tabla fija, con y sin Content-Length --
+        ok(interfaz_qt._texto_avance_bytes(2_300_000, 5_100_000)
+           == "descargando 2,3 de 5,1 MB",
+           "con Content-Length, dice cuanto de cuanto")
+        ok(interfaz_qt._texto_avance_bytes(2_300_000, 0)
+           == "descargando 2,3 MB",
+           "sin Content-Length, dice al menos lo bajado, en MB")
+        ok(interfaz_qt._texto_avance_bytes(1_200, 0) == "descargando 1,2 KB",
+           "sin Content-Length y menos de un MB, en KB")
 
         probar_ventana(app, tmp)
         gc.collect()

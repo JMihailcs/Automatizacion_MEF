@@ -456,7 +456,7 @@ def _meses_sin_listar(final, listados):
 
 
 def procesar_mes(item, info, final, avisar=print, progreso=None,
-                 cancelado=None):
+                 cancelado=None, fase=None):
     """Deja el parquet de Cusco de ese mes en el cache.
 
     Devuelve (ruta, como, huella). La huella es la de lo que quedo guardado:
@@ -465,16 +465,23 @@ def procesar_mes(item, info, final, avisar=print, progreso=None,
     `como` es 'cache', 'final' (sacado del archivo final que armo esta app),
     'previo' (del archivo que ya estaba en la carpeta, ver arriba) o
     'descargado'.
+
+    `fase(nombre)`: antes de cada paso ('cache', 'final', 'previo',
+    'descargando', 'procesando'), para que quien llama pueda mostrar el
+    avance general sin tener que adivinar en que paso esta.
     """
     import pyarrow.parquet as pq, pyarrow.compute as pc
     avisar = avisar or (lambda *_: None)
+    fase = fase or (lambda *_: None)
     mes = item["mes"]
     huella = _huella(info)
     cache = _cache(final, mes)
 
     if _misma(_leer_huella(cache, "mtpe_mes"), huella):
+        fase("cache")
         return cache, "cache", huella
     if _misma(huellas_del_final(final).get(mes), huella):
+        fase("final")
         t = pq.read_table(final, filters=[("MES", "=", mes)])
         _escribir_cache(t.replace_schema_metadata(None), cache, huella)
         return cache, "final", huella
@@ -484,11 +491,13 @@ def procesar_mes(item, info, final, avisar=print, progreso=None,
                   pc.unique(previo["FECHA_PROCESAMIENTO"]).to_pylist())
         if len(fechas) == 1 and fechas[0] and fecha_publicada(
                 item["url"], cancelado=cancelado) == (fechas[0], mes):
+            fase("previo")
             _escribir_cache(previo, cache, dict(huella, origen="previo"))
             avisar(f"  {mes}: se reutiliza el de la tabla que ya estaba "
                    f"(misma fecha de procesamiento que publica el MTPE).")
             return cache, "previo", huella
 
+    fase("descargando")
     crudos = rutas.carpeta_crudos(final)
     ruta_csv = os.path.join(crudos, f"mtpe_{mes}.csv")
     _borrar_csv(crudos, salvo=ruta_csv)
@@ -500,6 +509,7 @@ def procesar_mes(item, info, final, avisar=print, progreso=None,
         avisar(f"  {mes}: descargando {tema.miles(info['bytes'] / 1e6)} MB...")
         descargar.bajar(info, ruta_csv, avisar=avisar, progreso=progreso,
                         cancelado=cancelado)
+    fase("procesando")
     try:
         tabla, del_pais, malformados = leer_mes(ruta_csv, mes, cancelado)
     except RuntimeError:
@@ -515,31 +525,115 @@ def procesar_mes(item, info, final, avisar=print, progreso=None,
     return cache, "descargado", huella
 
 
+# Pesos del avance general, en segundos aproximados: un mes reutilizado
+# (cache, del archivo final o de la tabla que ya estaba) tarda unos pocos
+# segundos; uno que se descarga tarda segun su tamanio. Medido: un CSV de
+# 1,7 GB toma entre 12 y 20 minutos. No hace falta medir tiempos exactos,
+# solo que un mes no cuente como el otro.
+PESO_REUTILIZADO = 2.5
+SEG_POR_MB_DESCARGA = 0.6      # 1700 MB * 0.6 = 1020 s =~ 17 min
+
+
+def _peso_descarga(bytes_):
+    return max(PESO_REUTILIZADO, (bytes_ or 0) / 1e6 * SEG_POR_MB_DESCARGA)
+
+
+def _meses_presentes(final):
+    """Los valores distintos de MES en el archivo final, leyendo SOLO esa
+    columna: barato, y de sobra para clasificar pesos (ver _peso_mes_inicial).
+    Vacio si el archivo no tiene el esquema que procesar_mes reutiliza.
+
+    _mes_de_la_tabla lee las 19 columnas y valida DEPARTAMENTO y MES fila por
+    fila; llamarla una vez por mes para solo estimar un peso tardaba, medido
+    sobre la tabla real de 62 meses, unos 0,6 s cada vez (unos 40 s en total,
+    sin ningun texto de avance mientras tanto). Si un mes resulta no ser
+    valido de verdad, procesar_mes lo nota al procesarlo y `obtener` reestima
+    su peso entonces (ver el llamado a fase() mas abajo).
+    """
+    import pyarrow.compute as pc
+    if not os.path.exists(final):
+        return set()
+    t = _leer_tabla(final, columns=["MES"])
+    return set() if t is None else set(pc.unique(t["MES"]).to_pylist())
+
+
+def _peso_mes_inicial(mes, huella, previas, final, meses_presentes):
+    """Peso esperado de un mes ANTES de procesarlo, solo con lo que ya se
+    sabe localmente (sin salir de nuevo a la red): si su huella ya coincide
+    con la del cache o la del archivo anterior, o si el mes esta en la tabla
+    que ya estaba en la carpeta (el caso 'previo' de procesar_mes, que
+    todavia no se comprobo contra la fecha que publica hoy el MTPE), se
+    espera que se reutilice; si no, se espera que se descargue, con el
+    tamanio real que ya se consulto (Content-Length del HEAD).
+
+    `huella` es la de `mes` ya consultada (o None si el portal no lo lista).
+    `previas` es huellas_del_final(final): si no trae metadata por mes (la
+    tabla del equipo, por ejemplo), sale {} y no decide nada por si sola; el
+    tercer caso cubre igual ese mes por estar presente en la tabla (segun
+    _meses_presentes, no segun la validacion completa de _mes_de_la_tabla).
+
+    Si la suposicion de reutilizable falla (la fecha no coincidio y hace
+    falta bajarlo, o el mes presente no era valido), `obtener` reestima el
+    peso de ese mes cuando pasa; el clamp de `general` evita que eso haga
+    retroceder la barra.
+    """
+    if huella and _misma(_leer_huella(_cache(final, mes), "mtpe_mes"), huella):
+        return PESO_REUTILIZADO
+    if huella and _misma(previas.get(mes), huella):
+        return PESO_REUTILIZADO
+    if mes not in previas and mes in meses_presentes:
+        return PESO_REUTILIZADO
+    return _peso_descarga(huella.get("bytes") if huella else 0)
+
+
 # --------------------------------------------------------------- el todo
-def obtener(carpeta, avisar=print, progreso=None, cancelado=None, en_mes=None):
+def obtener(carpeta, avisar=print, progreso=None, cancelado=None, en_mes=None,
+           general=None):
     """Deja en `carpeta` la tabla de empleo formal de Cusco, al dia.
 
     progreso(hechos, total): bytes del CSV que se esta bajando.
     en_mes(i, n, 'AAAAMM'): antes de cada mes, para mostrar por donde va.
+    general(fraccion, texto): avance GENERAL de toda la corrida, 0..1 y nunca
+    hacia atras; fraccion es None mientras no se puede medir (barra
+    indeterminada). Un mes que se reutiliza no avanza lo mismo que uno que se
+    descarga (ver PESO_REUTILIZADO y _peso_descarga). `texto` ya viene listo
+    para mostrar (la fase y el detalle), sin el prefijo "MTPE ·".
     Devuelve un resumen. Si algo falla, el archivo anterior queda intacto.
     """
     import pyarrow as pa, pyarrow.parquet as pq
     import procesar
     avisar = avisar or (lambda *_: None)
+    general_cruda = general or (lambda *_: None)
+    # El peso de un mes se reestima si la suposicion inicial (reutilizable,
+    # por estar en la tabla previa) no se confirma: eso puede achicar la
+    # fraccion que DARIA el nuevo peso total. El clamp evita que la barra
+    # retroceda pase lo que pase adentro: nunca entrega menos de lo ya
+    # mostrado, solo se detiene hasta que el avance de verdad la supera.
+    ultimo_frac = [0.0]
+
+    def general(frac, texto):
+        if frac is not None:
+            frac = max(frac, ultimo_frac[0])
+            ultimo_frac[0] = frac
+        general_cruda(frac, texto)
+
     final = destino(carpeta)
     os.makedirs(carpeta, exist_ok=True)
 
     avisar(f"Consultando qué publica {FUENTE} en {SERVIDOR}...")
+    general(None, "consultando qué publica el MTPE…")
     meses, no_reconocidos = meses_publicados()
-    avisar(f"  {len(meses)} meses publicados: {meses[0]['mes']} a "
+    n_meses = len(meses)
+    avisar(f"  {n_meses} meses publicados: {meses[0]['mes']} a "
            f"{meses[-1]['mes']}.")
     if no_reconocidos:
         avisar(f"  AVISO: recurso(s) del portal que no se reconocen y no se "
                f"usan: {'; '.join(no_reconocidos)}.")
 
     infos = []
-    for item in meses:
+    for i, item in enumerate(meses, 1):
         revisar(cancelado)
+        general(None, f"consultando mes {i} de {n_meses}")
         infos.append(_consultar(item, avisar, cancelado))
     huellas = {it["mes"]: _huella(i) for it, i in zip(meses, infos)}
 
@@ -556,6 +650,7 @@ def obtener(carpeta, avisar=print, progreso=None, cancelado=None, en_mes=None):
             _misma(previas.get(m), huellas[m]) for m in huellas):
         avisar(f"{ARCHIVO} ya tiene esos {len(huellas)} meses, sin cambios: "
                f"no hace falta bajar nada.")
+        general(1.0, "al día: no hace falta bajar nada")
         return dict(resumen, filas=pq.read_metadata(final).num_rows,
                     descargados=0, previos=0, al_dia=True)
 
@@ -566,15 +661,54 @@ def obtener(carpeta, avisar=print, progreso=None, cancelado=None, en_mes=None):
         _escribir_cache(_mes_de_la_tabla(final, mes), caches[mes], huella)
         if huella:
             huellas[mes] = huella
+
+    # Pesos de cada mes, calculados ANTES de procesar (ver _peso_mes_inicial).
+    meses_presentes = _meses_presentes(final)
+    pesos = {mes: _peso_mes_inicial(mes, huellas.get(mes), previas, final,
+                                    meses_presentes)
+             for mes in todos}
+    peso_total = [sum(pesos.values()) + 1.0]   # +1: unir el archivo final
+    peso_hecho = [sum(pesos[m] for m in sin_listar)]
+
+    def avanzar(mes, frac_mes, texto):
+        frac = (peso_hecho[0] + pesos[mes] * frac_mes) / peso_total[0]
+        general(min(frac, 0.999), texto)
+
     for i, (item, info) in enumerate(zip(meses, infos), 1):
         revisar(cancelado)
         if en_mes:
             en_mes(i, len(meses), item["mes"])
         mes = item["mes"]
+        etiqueta = f"{mes[:4]}-{mes[4:]} ({i} de {n_meses})"
+
+        def fase(nombre, _mes=mes, _etiqueta=etiqueta, _info=info):
+            if nombre in ("cache", "final", "previo"):
+                avanzar(_mes, 1.0, f"reutilizando {_etiqueta}")
+            elif nombre == "descargando":
+                if pesos[_mes] == PESO_REUTILIZADO:
+                    # se esperaba reutilizar (estaba en la tabla previa) y
+                    # la fecha no coincidio: pesa como una descarga real.
+                    nuevo = _peso_descarga(_info.get("bytes"))
+                    peso_total[0] += nuevo - pesos[_mes]
+                    pesos[_mes] = nuevo
+                avanzar(_mes, 0.0, f"descargando {_etiqueta}")
+            elif nombre == "procesando":
+                avanzar(_mes, 1.0, f"procesando {_etiqueta}")
+
+        def avance_bytes(hecho, total, _mes=mes, _etiqueta=etiqueta):
+            hecho, total = int(hecho), int(total)
+            frac_mes = hecho / max(total, 1)
+            avanzar(_mes, frac_mes,
+                   f"descargando {_etiqueta} · {tema.miles(hecho/1e6)} de "
+                   f"{tema.miles(total/1e6)} MB · {int(100 * frac_mes)} %")
+            if progreso:
+                progreso(hecho, total)
+
         caches[mes], como, huellas[mes] = procesar_mes(
-            item, info, final, avisar, progreso, cancelado)
+            item, info, final, avisar, avance_bytes, cancelado, fase=fase)
         descargados += como == "descargado"
         previos += como == "previo"
+        peso_hecho[0] += pesos[mes]
 
     revisar(cancelado)
     columnas = pa.schema([(c, pa.string()) for c in COLUMNAS])
@@ -590,10 +724,13 @@ def obtener(carpeta, avisar=print, progreso=None, cancelado=None, en_mes=None):
     })
     tmp = final + ".tmp"
     filas = 0
+    n_todos = len(todos)
     try:
         with pq.ParquetWriter(tmp, esquema, compression="snappy") as w:
-            for mes in todos:
+            for j, mes in enumerate(todos, 1):
                 revisar(cancelado)
+                general((peso_hecho[0] + j / n_todos) / peso_total[0],
+                       f"uniendo el archivo final ({j} de {n_todos})")
                 t = pq.read_table(caches[mes]).select(COLUMNAS).cast(columnas)
                 w.write_table(t)
                 filas += t.num_rows
@@ -608,6 +745,7 @@ def obtener(carpeta, avisar=print, progreso=None, cancelado=None, en_mes=None):
         _borrar(tmp)
         raise
     _borrar_csv(rutas.carpeta_crudos(final))
+    general(1.0, "listo")
     avisar(f"Listo: {tema.miles(filas)} filas de Cusco, {len(todos)} meses "
            f"({todos[0]} a {todos[-1]}); "
            f"{descargados} bajado(s) del MTPE"

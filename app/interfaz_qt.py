@@ -44,6 +44,8 @@ PASOS_DERIVADAS = [
     ("Población",   "repositorio e INEI"),
     ("Per cápita",  "canon / población"),
 ]
+NODO_POBLACION = next(
+    i for i, (n, _) in enumerate(PASOS_DERIVADAS, 1) if n == "Población")
 
 
 # ----------------------------------------------------------------- hilo
@@ -88,6 +90,8 @@ class TrabajadorDerivadas(QThread):
     log = Signal(str)
     paso = Signal(int, str, str)
     progreso = Signal(object, object)
+    # canal aparte: bytes de la poblacion, no CUI del Banco (ver derivadas.correr)
+    avance_poblacion = Signal(object, object)
     listo = Signal(dict)
     fallo = Signal(str)
     cancelado = Signal()
@@ -109,6 +113,8 @@ class TrabajadorDerivadas(QThread):
                                  avisar=self.log.emit,
                                  paso=lambda n, e, d: self.paso.emit(n, e, d),
                                  progreso=lambda h, t: self.progreso.emit(h, t),
+                                 progreso_poblacion=lambda h, t:
+                                     self.avance_poblacion.emit(h, t),
                                  cancelado=self.isInterruptionRequested)
             self.listo.emit(r)
         except Cancelado:
@@ -279,6 +285,9 @@ class DialogoActualizaciones(QDialog):
 
 class TrabajadorPublicada(QThread):
     """Baja una de las tablas del repositorio, con su huella verificada."""
+    # object y no int: ver la nota de Trabajador.progreso. total llega None
+    # si GitHub no manda Content-Length (no deberia, pero por si acaso).
+    progreso = Signal(object, object)
     listo = Signal(str)
     fallo = Signal(str)
 
@@ -291,7 +300,8 @@ class TrabajadorPublicada(QThread):
             import fuentes
             self.listo.emit(fuentes.bajar_publicada(
                 self.clave, self.carpeta, avisar=None,
-                cancelado=self.isInterruptionRequested))
+                cancelado=self.isInterruptionRequested,
+                progreso=lambda h, t: self.progreso.emit(h, t)))
         except Cancelado:
             self.fallo.emit("Cancelado.")
         except Exception as e:
@@ -305,6 +315,9 @@ class TrabajadorMTPE(QThread):
     Lo ya procesado queda en mtpe_meses/ y la proxima vez sigue desde ahi.
     """
     avance = Signal(str)
+    # fraccion 0..1 del avance GENERAL de la corrida, o None (indeterminado).
+    # object y no int: ver la nota de Trabajador.progreso.
+    avance_frac = Signal(object)
     listo = Signal(dict)
     fallo = Signal(str)
     cancelado = Signal()
@@ -312,23 +325,18 @@ class TrabajadorMTPE(QThread):
     def __init__(self, carpeta, padre=None):
         super().__init__(padre)
         self.carpeta = carpeta
-        self._mes = ""
 
-    def _en_mes(self, i, n, mes):
-        self._mes = f"MTPE · MES {mes[:4]}-{mes[4:]} · {i} DE {n}"
-        self.avance.emit(self._mes)
-
-    def _progreso(self, hecho, total):
-        frac = int(hecho) / max(int(total), 1)
-        self.avance.emit(f"{self._mes} · {int(100 * frac)} %")
+    def _general(self, frac, texto):
+        self.avance_frac.emit(frac)
+        self.avance.emit(f"MTPE · {texto.upper()}")
 
     def run(self):
         try:
             import mtpe
             self.avance.emit("MTPE · CONSULTANDO QUÉ PUBLICÓ…")
             self.listo.emit(mtpe.obtener(
-                self.carpeta, avisar=None, progreso=self._progreso,
-                en_mes=self._en_mes, cancelado=self.isInterruptionRequested))
+                self.carpeta, avisar=None, general=self._general,
+                cancelado=self.isInterruptionRequested))
         except Cancelado:
             self.cancelado.emit()
         except ImportError as e:
@@ -353,6 +361,20 @@ class Descargador(QThread):
                 self.nueva, progreso=lambda h, t: self.progreso.emit(h, t)))
         except Exception as e:
             self.fallo.emit(str(e))
+
+
+def _texto_avance_bytes(hecho, total):
+    """«descargando X de Y MB» o, sin Content-Length, lo que si se sabe.
+
+    Para una tabla del repositorio o la poblacion: nunca inventa un total,
+    pero tampoco deja el detalle en blanco mientras no se conoce.
+    """
+    if total:
+        return (f"descargando {tema.miles(hecho/1e6, 1)} de "
+                f"{tema.miles(total/1e6, 1)} MB")
+    if hecho >= 1e6:
+        return f"descargando {tema.miles(hecho/1e6, 1)} MB"
+    return f"descargando {tema.miles(hecho/1e3, 1)} KB"
 
 
 # --------------------------------------------------------------- piezas
@@ -737,18 +759,28 @@ class Ventana(QWidget):
 
     def _bajar_publicada(self, d):
         self._ocupar_datos("publicada", True)
+        self.datos.ocupar_en_tarjeta(d.clave, True)
         self._pub = TrabajadorPublicada(d.clave, flujo.carpeta_salida(self.cfg),
                                         self)
 
+        def avance(hecho, total):
+            hecho, total = int(hecho), int(total or 0)
+            frac = hecho / total if total else None
+            self.datos.avanzar_en_tarjeta(
+                d.clave, frac, _texto_avance_bytes(hecho, total))
+
         def bien(_ruta):
+            self.datos.ocupar_en_tarjeta(d.clave, False)
             self._ocupar_datos("publicada", False)
             self.datos.refrescar()
 
         def mal(msg):
+            self.datos.ocupar_en_tarjeta(d.clave, False)
             self._ocupar_datos("publicada", False)
             self.datos.refrescar()
             QMessageBox.critical(self, "No se pudo descargar", msg)
 
+        self._pub.progreso.connect(avance)
         self._pub.listo.connect(bien)
         self._pub.fallo.connect(mal)
         self._pub.start()
@@ -795,6 +827,7 @@ class Ventana(QWidget):
                 msg + "\n\nEl archivo anterior quedó intacto.")
 
         self._mtpe.avance.connect(self.datos.poner_avance)
+        self._mtpe.avance_frac.connect(self.datos.poner_avance_frac)
         self._mtpe.listo.connect(bien)
         self._mtpe.fallo.connect(mal)
         self._mtpe.cancelado.connect(soltar)
@@ -1242,12 +1275,13 @@ class Ventana(QWidget):
                 ing, gas, flujo.carpeta_salida(self.cfg), None, self,
                 **self._pedido)
             self.trabajador.progreso.connect(self._avance_banco)
+            self.trabajador.avance_poblacion.connect(self._avance_poblacion)
         else:
             self.trabajador = Trabajador(flujo.ruta_parquet(self.conjunto.clave, self.cfg),
                                          self.conjunto, self._anios_elegidos(), self)
+            self.trabajador.progreso.connect(self._avance)
         self.trabajador.log.connect(self.escribir)
         self.trabajador.paso.connect(self._marcar_paso)
-        self.trabajador.progreso.connect(self._avance)
         self.trabajador.listo.connect(self._bien)
         self.trabajador.fallo.connect(self._mal)
         self.trabajador.cancelado.connect(self._cancelado)
@@ -1265,13 +1299,22 @@ class Ventana(QWidget):
         """Guarda en qué año va, porque el avance de bytes lo pisaría."""
         if numero == 2:
             self._ctx_anio = detalle if estado == "curso" else ""
+        self.barra.setRange(0, 100)
         self.stepper.marcar(numero, estado, detalle)
 
-    def _avance(self, hecho, total):
+    def _poner_barra(self, frac):
+        """La barra en `frac` (0..1), o indeterminada si es None."""
         self.barra.show()
+        if frac is None:
+            self.barra.setRange(0, 0)
+        else:
+            self.barra.setRange(0, 100)
+            self.barra.setValue(int(100 * frac))
+
+    def _avance(self, hecho, total):
         hecho, total = int(hecho), int(total)
         frac = hecho / max(total, 1)
-        self.barra.setValue(int(100 * frac))
+        self._poner_barra(frac)
         bytes_ = f"{tema.miles(hecho/1e6)} de {tema.miles(total/1e6)} MB"
         ctx = getattr(self, "_ctx_anio", "")
         self.stepper.detalles[1] = f"{ctx} · {bytes_}" if ctx else bytes_
@@ -1281,12 +1324,28 @@ class Ventana(QWidget):
         """El anillo del nodo 1, en CUI consultados y no en bytes."""
         hecho, total = int(hecho), int(total)
         frac = hecho / max(total, 1)
-        self.barra.show()
-        self.barra.setValue(int(100 * frac))
+        self._poner_barra(frac)
         self.stepper.detalles[0] = f"{tema.miles(hecho)} de {tema.miles(total)} CUI"
         self.stepper.avanzar(1, frac)
 
+    def _avance_poblacion(self, hecho, total):
+        """La barra y el nodo Población, en bytes del archivo que se baja.
+
+        `total` llega None cuando el servidor no manda Content-Length (el
+        repositorio de GitHub si lo manda; el gob.pe tambien): entonces el
+        nodo se queda con el halo que late y la barra indeterminada, nunca
+        con un porcentaje inventado, y el detalle dice lo que ya se bajó.
+        """
+        hecho = int(hecho)
+        total = int(total) if total else None
+        frac = hecho / total if total else None
+        self._poner_barra(frac)
+        self.stepper.detalles[NODO_POBLACION - 1] = _texto_avance_bytes(
+            hecho, total).removeprefix("descargando ")
+        self.stepper.avanzar(NODO_POBLACION, frac)
+
     def _soltar(self):
+        self.barra.setRange(0, 100)
         self.boton.setEnabled(True)
         self.periodo.setEnabled(True)
         self.btn_cancelar.setEnabled(True)
@@ -1423,9 +1482,7 @@ class Ventana(QWidget):
 
     def _mostrar_banda(self, nueva):
         self.nueva = nueva
-        self.lbl_nueva.setText(
-            f"Hay una versión nueva: {nueva['version']}   "
-            f"(tienes la {version.VERSION})")
+        self._texto_banda(nueva)
         self.banda.show()
 
     def _actualizar_ahora(self):
@@ -1441,10 +1498,35 @@ class Ventana(QWidget):
         self.boton.setEnabled(False)
         self._desc = Descargador(self.nueva, self)
         self._desc.progreso.connect(self._avance)
+        self._desc.progreso.connect(self._avance_version)
         self._desc.listo.connect(self._instalar)
-        self._desc.fallo.connect(lambda m: QMessageBox.critical(
-            self, "No se pudo actualizar", m))
+        self._desc.fallo.connect(self._fallo_version)
         self._desc.start()
+
+    def _avance_version(self, hecho, total):
+        """La descarga de la versión nueva, en la banda: se ve desde
+        cualquier sección. Sin total conocido, solo lo que ya se bajó."""
+        hecho, total = int(hecho), int(total or 0)
+        texto = f"Descargando la versión {self._desc.nueva['version']} · "
+        if total:
+            texto += (f"{tema.miles(hecho/1e6)} de {tema.miles(total/1e6)} MB"
+                      f" · {int(100 * hecho / total)} %")
+        else:
+            texto += f"{tema.miles(hecho/1e6)} MB"
+        self.lbl_nueva.setText(texto)
+
+    def _texto_banda(self, nueva):
+        self.lbl_nueva.setText(
+            f"Hay una versión nueva: {nueva['version']}   "
+            f"(tienes la {version.VERSION})")
+
+    def _fallo_version(self, msg):
+        self._texto_banda(self._desc.nueva)
+        self.btn_nueva.setEnabled(True)
+        if not (self.trabajador and self.trabajador.isRunning()):
+            self.boton.setEnabled(True)
+            self.barra.hide()
+        QMessageBox.critical(self, "No se pudo actualizar", msg)
 
     def _instalar(self, ruta):
         actualizar.lanzar(ruta)
