@@ -305,6 +305,10 @@ def probar_ventana(app, tmp):
         v.datos.elegir("poblacion_distrital")
         boton.click()
         pob = hilos[-1]
+        pob.progreso.emit(5_000, 10_000)
+        ok(v.barra.value() == 50 and v.stepper.detalles[0].endswith("CUI")
+           and v.stepper.detalles[1] == "" and v.stepper.avances[1] is None,
+           "los CUI del Banco avanzan su nodo y no tocan el siguiente")
         pob.paso.emit(nodo, "curso", "poblacion_distrital")
         pob.avance_poblacion.emit(1_000_000, 4_000_000)
         ok(not v.barra.isHidden() and v.barra.maximum() == 100
@@ -339,6 +343,20 @@ def probar_ventana(app, tmp):
         terminar(app, desc, "fallo", "sin red")
         ok(v.lbl_nueva.text() == normal,
            "si falla, la banda vuelve a su texto")
+        ok(v.btn_nueva.isEnabled() and v.boton.isEnabled()
+           and v.barra.isHidden(),
+           "y se puede reintentar o correr una automatizacion")
+
+        v.datos.elegir("poblacion_distrital")
+        boton.click()
+        auto = hilos[-1]
+        auto.avance_poblacion.emit(1_000_000, 4_000_000)
+        v.btn_nueva.click()
+        terminar(app, hilos[-1], "fallo", "sin red")
+        ok(v.btn_nueva.isEnabled() and not v.boton.isEnabled()
+           and not v.barra.isHidden(),
+           "con una automatizacion corriendo, su boton y su barra no cambian")
+        terminar(app, auto, "cancelado")
     finally:
         for h in hilos:
             h.final = h.final or ("fallo", ("x",))
@@ -537,6 +555,8 @@ def main():
            and not panel.lbl_detalle.isHidden(),
            "el detalle, en su propia linea de ancho completo, trae la fase "
            "y el resto del texto")
+        ok("DESCARGANDO 202001 (1 DE 2) · 30 %" in panel.lbl_detalle.toolTip(),
+           "y al pasar el mouse se lee entero aunque salga cortado")
         ok(panel.lbl_nota.text() == "AVANCE TOTAL · 30 %",
            "la nota de siempre dice AVANCE TOTAL: no se confunde con el "
            "porcentaje del mes, en el detalle de abajo")

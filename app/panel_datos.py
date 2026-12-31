@@ -37,10 +37,14 @@ class EtiquetaCorta(QLabel):
     """Una linea que se corta con «…» y muestra el texto entero al pasar."""
 
     def __init__(self, texto, padre=None):
-        super().__init__(texto, padre)
-        self.setToolTip(f"<qt>{html.escape(texto)}</qt>")
+        super().__init__(padre)
+        self.setText(texto)
         self.setSizePolicy(QSizePolicy.Policy.Ignored,
                            QSizePolicy.Policy.Preferred)
+
+    def setText(self, texto):
+        super().setText(texto)
+        self.setToolTip(f"<qt>{html.escape(texto)}</qt>")
 
     def paintEvent(self, _evento):
         p = QPainter(self)

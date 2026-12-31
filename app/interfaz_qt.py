@@ -1279,9 +1279,9 @@ class Ventana(QWidget):
         else:
             self.trabajador = Trabajador(flujo.ruta_parquet(self.conjunto.clave, self.cfg),
                                          self.conjunto, self._anios_elegidos(), self)
+            self.trabajador.progreso.connect(self._avance)
         self.trabajador.log.connect(self.escribir)
         self.trabajador.paso.connect(self._marcar_paso)
-        self.trabajador.progreso.connect(self._avance)
         self.trabajador.listo.connect(self._bien)
         self.trabajador.fallo.connect(self._mal)
         self.trabajador.cancelado.connect(self._cancelado)
@@ -1522,6 +1522,10 @@ class Ventana(QWidget):
 
     def _fallo_version(self, msg):
         self._texto_banda(self._desc.nueva)
+        self.btn_nueva.setEnabled(True)
+        if not (self.trabajador and self.trabajador.isRunning()):
+            self.boton.setEnabled(True)
+            self.barra.hide()
         QMessageBox.critical(self, "No se pudo actualizar", msg)
 
     def _instalar(self, ruta):
