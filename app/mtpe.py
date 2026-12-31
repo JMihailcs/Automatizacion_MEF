@@ -596,7 +596,7 @@ def obtener(carpeta, avisar=print, progreso=None, cancelado=None, en_mes=None,
     general(fraccion, texto): avance GENERAL de toda la corrida, 0..1 y nunca
     hacia atras; fraccion es None mientras no se puede medir (barra
     indeterminada). Un mes que se reutiliza no avanza lo mismo que uno que se
-    descarga (ver PESO_REUTILIZADO y PESO_DESCARGA). `texto` ya viene listo
+    descarga (ver PESO_REUTILIZADO y _peso_descarga). `texto` ya viene listo
     para mostrar (la fase y el detalle), sin el prefijo "MTPE ·".
     Devuelve un resumen. Si algo falla, el archivo anterior queda intacto.
     """
