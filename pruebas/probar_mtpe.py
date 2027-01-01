@@ -392,14 +392,15 @@ def probar_red_y_portal(portal, callar):
                "un CSV rechazado se borra de crudos/, con su registro")
         portal.poner("202007", sano, "igual")
         portal.gets = []
-        fecha_antes = actualizado.fecha(final)
+        hace_20 = datetime.date.today() - datetime.timedelta(days=20)
+        actualizado.marcar(final, hace_20)
         try:
             mtpe.obtener(tmp, cancelado=lambda: bool(portal.gets), **callar)
             ok(False, "detener al bajar: tenia que cortarse")
         except Cancelado:
             ok("mtpe_202007.csv" in en_crudos(),
                "detenida, la descarga queda en disco para reanudar")
-            ok(actualizado.fecha(final) == fecha_antes,
+            ok(actualizado.fecha(final) == hace_20,
                "detenida a medias, no cuenta como una actualizacion")
         portal.gets = []
         r = mtpe.obtener(tmp, **callar)
@@ -687,6 +688,8 @@ def main():
            "la primera descarga completa deja la fecha de hoy")
 
         # --- ACTUALIZAR sin novedades ------------------------------------------
+        hace_20 = hoy - datetime.timedelta(days=20)
+        actualizado.marcar(final, hace_20)
         antes, portal.gets = huella_archivo(final), []
         r = mtpe.obtener(tmp, **callar)
         ok(r["al_dia"] and r["descargados"] == 0 and portal.gets == [],
@@ -716,7 +719,7 @@ def main():
 
         # --- lo que falla deja el archivo anterior -----------------------------
         bueno = huella_archivo(final)
-        fecha_buena = actualizado.fecha(final)
+        actualizado.marcar(final, hace_20)
 
         def falla_y_queda(que, preparar, buscar=None, prohibido=None):
             preparar()
@@ -729,7 +732,7 @@ def main():
             ok(huella_archivo(final) == bueno
                and not os.path.exists(final + ".tmp"),
                f"{que}: el archivo anterior queda intacto")
-            ok(actualizado.fecha(final) == fecha_buena,
+            ok(actualizado.fecha(final) == hace_20,
                f"{que}: una corrida que falla no cuenta como actualizacion")
             if buscar:
                 ok(buscar in msg, f"{que}: el error lo dice ({buscar!r})")
