@@ -107,36 +107,6 @@ def probar_fallback_fechas():
         ok(actualizado.para_ficha(d_canon, tmp) == datetime.date(2026, 1, 1),
            "sin sidecar, una tabla calculada cae al «generado» de su metadata")
 
-        # --- el sidecar, si existe, manda sobre "generado" ------------------
-        actualizado.marcar(ruta_canon, datetime.date(2026, 6, 15))
-        ok(actualizado.para_ficha(d_canon, tmp) == datetime.date(2026, 6, 15),
-           "con sidecar, el sidecar manda sobre «generado»: no se mezclan")
-
-        # --- otro parquet en su lugar: la fecha del anterior no vale --------
-        pq.write_table(pa.table({"a": list(range(500))}).replace_schema_metadata(
-            {"generado": "2026-02-02T00:00:00-05:00"}), ruta_canon)
-        ok(actualizado.para_ficha(d_canon, tmp) == datetime.date(2026, 2, 2),
-           "con el parquet reemplazado a mano, no muestra la fecha del anterior")
-
-        # --- un sidecar sin el tamaño no se puede atar al parquet: se ignora -
-        with open(ruta_canon + ".actualizado", "w", encoding="utf-8") as f:
-            f.write("2026-06-15")
-        ok(actualizado.para_ficha(d_canon, tmp) == datetime.date(2026, 2, 2),
-           "un sidecar sin tamaño se ignora y cae al «generado»")
-
-        # --- si la nota no se puede escribir, la corrida no falla -----------
-        os.remove(ruta_canon + ".actualizado")
-        os.mkdir(ruta_canon + ".actualizado")
-        try:
-            actualizado.marcar(ruta_canon)
-            fallo = False
-        except OSError:
-            fallo = True
-        ok(not fallo and not os.path.exists(ruta_canon + ".actualizado.tmp"),
-           "si no se puede escribir la nota, marcar no falla ni deja el .tmp")
-        ok(actualizado.para_ficha(d_canon, tmp) == datetime.date(2026, 2, 2),
-           "y la ficha sigue con el «generado» del parquet")
-
         # --- la poblacion y el MTPE tambien caen al "generado" --------------
         d_mtpe = catalogo.POR_CLAVE["mtpe_empleo"]
         ruta_mtpe = catalogo.ruta(d_mtpe, tmp)
@@ -144,6 +114,36 @@ def probar_fallback_fechas():
             {"generado": "2026-03-03T00:00:00-05:00"}), ruta_mtpe)
         ok(actualizado.para_ficha(d_mtpe, tmp) == datetime.date(2026, 3, 3),
            "sin sidecar, el empleo del MTPE tambien cae al «generado»")
+
+        # --- el sidecar, si existe, manda sobre "generado" ------------------
+        actualizado.marcar(ruta_mtpe, datetime.date(2026, 6, 15))
+        ok(actualizado.para_ficha(d_mtpe, tmp) == datetime.date(2026, 6, 15),
+           "con sidecar, el sidecar manda sobre «generado»: no se mezclan")
+
+        # --- otro parquet en su lugar: la fecha del anterior no vale --------
+        pq.write_table(pa.table({"a": list(range(500))}).replace_schema_metadata(
+            {"generado": "2026-02-02T00:00:00-05:00"}), ruta_mtpe)
+        ok(actualizado.para_ficha(d_mtpe, tmp) == datetime.date(2026, 2, 2),
+           "con el parquet reemplazado a mano, no muestra la fecha del anterior")
+
+        # --- un sidecar sin el tamaño no se puede atar al parquet: se ignora -
+        with open(ruta_mtpe + ".actualizado", "w", encoding="utf-8") as f:
+            f.write("2026-06-15")
+        ok(actualizado.para_ficha(d_mtpe, tmp) == datetime.date(2026, 2, 2),
+           "un sidecar sin tamaño se ignora y cae al «generado»")
+
+        # --- si la nota no se puede escribir, la corrida no falla -----------
+        os.remove(ruta_mtpe + ".actualizado")
+        os.mkdir(ruta_mtpe + ".actualizado")
+        try:
+            actualizado.marcar(ruta_mtpe)
+            fallo = False
+        except OSError:
+            fallo = True
+        ok(not fallo and not os.path.exists(ruta_mtpe + ".actualizado.tmp"),
+           "si no se puede escribir la nota, marcar no falla ni deja el .tmp")
+        ok(actualizado.para_ficha(d_mtpe, tmp) == datetime.date(2026, 2, 2),
+           "y la ficha sigue con el «generado» del parquet")
 
         # --- ingreso y gasto NUNCA usan "generado": cae al registro ---------
         d_ing = catalogo.POR_CLAVE["ingreso"]

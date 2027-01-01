@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Hace cuanto se actualizo cada tabla, para la nota junto al boton ACTUALIZAR.
 
-La fecha vive en un archivo chico al lado del parquet (`<archivo>.actualizado`,
-la fecha ISO y, en la segunda linea, el tamaño en bytes del parquet): un
-sidecar que no toca los datos ni el esquema de la tabla. Si el tamaño no es el
-del parquet que hay ahora, el archivo es otro y el sidecar se ignora. Se escribe con marcar() al terminar una corrida CON EXITO, aunque
-no haya encontrado nada nuevo; nunca con una corrida fallida, cancelada o a
-medias, que no deja (ni debe dejar) rastro aca.
+La fecha de ingreso, gasto y el empleo del MTPE vive en un archivo chico al
+lado del parquet (`<archivo>.actualizado`: la fecha ISO y, en la segunda linea,
+el tamaño en bytes del parquet), un sidecar que no toca los datos ni el esquema
+de la tabla. Si el tamaño no es el del parquet que hay ahora, el archivo es
+otro y el sidecar se ignora. Se escribe con marcar() al terminar una corrida
+CON EXITO, aunque no haya encontrado nada nuevo; nunca con una corrida fallida,
+cancelada o a medias, que no deja (ni debe dejar) rastro aca.
+
+Las tablas calculadas no llevan sidecar: su metadata "generado" ya es la fecha
+en que se escribieron.
 
 El Banco de Inversiones es la excepcion: su parquet ya guarda la fecha de la
 ultima actualizacion COMPLETA en la metadata "refrescado" (ver
@@ -14,8 +18,8 @@ banco.ultimo_refresco), que es la misma que muestra la fila "Última
 actualización" de su ficha. Para que las dos coincidan, la nota de esa ficha
 lee ese campo en vez de este sidecar.
 
-Sin sidecar valido (una tabla que trajo la 1.9.0 o anterior, antes de que existiera
-este archivo), se cae a lo que ya hubiera en disco:
+Sin sidecar valido (tablas que no lo llevan, o que trajo la 1.9.0 o anterior),
+se usa lo que ya hubiera en disco:
 
   - tablas calculadas, la poblacion y el empleo del MTPE: el "generado" que ya
     escribe cada una en su metadata.

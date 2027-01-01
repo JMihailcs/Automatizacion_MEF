@@ -11,7 +11,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RAIZ, "app"))
 
 import pyarrow as pa, pyarrow.parquet as pq
-import actualizado, conjuntos, derivadas
+import actualizado, catalogo, conjuntos, derivadas
 
 fallos = []
 
@@ -114,7 +114,7 @@ def main():
         })
         gm = os.path.join(tmp, "g3.parquet")
         pq.write_table(g3, gm)
-        pm = os.path.join(tmp, "pm.parquet")
+        pm = os.path.join(tmp, "panel_municipal.parquet")
         t = derivadas.panel_municipal(gm, pm, avisar=lambda *_: None)
         filas = {r["UBIGEO"]: r for r in t.to_pylist()}
         ok(set(filas) == {"80101", "81305"},
@@ -125,8 +125,9 @@ def main():
            "sin colarse el nivel regional, que comparte ubigeo")
         ok(filas["80101"]["PCT_EJECUCION"] == 80.0, "240 sobre 300 es 80 %")
         ok(filas["81305"]["PCT_EJECUCION"] == 25.0, "y 10 sobre 40 es 25 %")
-        ok(actualizado.fecha(pm) == datetime.date.today(),
-           "escribir una tabla derivada deja la fecha de hoy, para la ficha")
+        ok(actualizado.para_ficha(catalogo.POR_CLAVE["panel_municipal"], tmp)
+           == datetime.date.today(),
+           "recien calculada, la ficha de una tabla derivada dice hoy")
 
         # --- canon per capita: los cuatro valores de control de 2025 -------
         # Montos y poblacion reales de 2025 (ingreso del MEF y cuadro del
