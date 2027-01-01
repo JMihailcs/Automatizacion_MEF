@@ -24,7 +24,7 @@ se usa lo que ya hubiera en disco:
   - tablas calculadas, la poblacion y el empleo del MTPE: el "generado" que ya
     escribe cada una en su metadata.
   - ingreso y gasto NO usan "generado": sale del cache de un anio y queda mas
-    viejo que la ultima corrida (ver _generado). En su lugar se usa la ultima
+    viejo que la ultima corrida. En su lugar se usa la ultima
     fila de `registro_cortes_<clave>.csv` (registro.py), que solo se agrega
     tras una corrida completa, pero unicamente si coincide con el parquet que
     hay en la carpeta elegida: ese registro es uno por instalacion, no por
