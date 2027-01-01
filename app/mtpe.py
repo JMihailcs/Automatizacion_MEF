@@ -651,6 +651,8 @@ def obtener(carpeta, avisar=print, progreso=None, cancelado=None, en_mes=None,
         avisar(f"{ARCHIVO} ya tiene esos {len(huellas)} meses, sin cambios: "
                f"no hace falta bajar nada.")
         general(1.0, "al día: no hace falta bajar nada")
+        import actualizado
+        actualizado.marcar(final)
         return dict(resumen, filas=pq.read_metadata(final).num_rows,
                     descargados=0, previos=0, al_dia=True)
 
@@ -745,6 +747,8 @@ def obtener(carpeta, avisar=print, progreso=None, cancelado=None, en_mes=None,
         _borrar(tmp)
         raise
     _borrar_csv(rutas.carpeta_crudos(final))
+    import actualizado
+    actualizado.marcar(final)
     general(1.0, "listo")
     avisar(f"Listo: {tema.miles(filas)} filas de Cusco, {len(todos)} meses "
            f"({todos[0]} a {todos[-1]}); "

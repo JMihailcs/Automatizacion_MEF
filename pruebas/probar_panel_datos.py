@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """La pantalla DATOS: conteos por tema y el boton de cada ficha segun la carpeta."""
-import gc, hashlib, io, os, re, shutil, sys, tempfile, threading, urllib.error
+import csv, datetime, gc, hashlib, io, os, re, shutil, sys, tempfile, threading, urllib.error
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 from PySide6.QtCore import QEvent, QThread, Signal
 from PySide6.QtWidgets import QApplication, QLabel
 
-import catalogo, flujo, fuentes, interfaz_qt, poblacion
+import actualizado, catalogo, flujo, fuentes, interfaz_qt, poblacion, rutas
 from panel_datos import PanelDatos
 
 fallos = []
@@ -35,6 +35,163 @@ def conteos(panel):
 
 def textos(panel):
     return [e.text() for e in panel.ficha.findChildren(QLabel)]
+
+
+def probar_relativa():
+    """Hace cuanto, en castellano: hoy, ayer, dias, meses, años, sin fecha."""
+    hoy = datetime.date.today()
+
+    def hace(dias):
+        return hoy - datetime.timedelta(days=dias)
+
+    ok(actualizado.relativa(None) == "sin fecha",
+       "sin fecha guardada: «sin fecha»")
+    ok(actualizado.relativa(hoy) == "hoy", "la fecha de hoy: «hoy»")
+    ok(actualizado.relativa(hace(1)) == "ayer", "un dia atras: «ayer»")
+    ok(actualizado.relativa(hace(2)) == "hace 2 días",
+       "dos dias atras, en plural")
+    ok(actualizado.relativa(hace(20)) == "hace 20 días",
+       "el ejemplo del pedido: «hace 20 días»")
+    ok(actualizado.relativa(hace(30)) == "hace 30 días",
+       "treinta dias siguen contandose como dias, no como «1 mes»")
+    ok(actualizado.relativa(hace(31)) == "hace 1 mes",
+       "treinta y un dias ya es «1 mes», en singular")
+    ok(actualizado.relativa(hace(90)) == "hace 3 meses",
+       "noventa dias: «3 meses», en plural")
+    ok(actualizado.relativa(hace(46)) == "hace 1 mes",
+       "cuarenta y seis dias: un mes cumplido, no se redondea a dos")
+    ok(actualizado.relativa(hace(364)) == "hace 11 meses",
+       "un año menos un dia: «11 meses», ni «12 meses» ni «1 año»")
+    ok(actualizado.relativa(hace(365)) == "hace 1 año",
+       "trescientos sesenta y cinco dias: «1 año»")
+    ok(actualizado.relativa(hace(549)) == "hace 1 año",
+       "año y medio: un año cumplido, no se redondea a dos")
+    ok(actualizado.relativa(hace(366)) == "hace 1 año",
+       "un año y un dia: «1 año», en singular")
+    ok(actualizado.relativa(hace(800)) == "hace 2 años",
+       "mas de dos años: «2 años», en plural")
+    futura = hoy + datetime.timedelta(days=3)
+    ok(actualizado.relativa(futura) == "hoy",
+       "una fecha futura (reloj adelantado) nunca da un numero negativo")
+    ok(actualizado.texto(hace(20)) == "Última actualización: hace 20 días",
+       "el texto completo lleva el rotulo delante")
+    ok(actualizado.fecha_larga(None).startswith("No se conoce"),
+       "sin fecha, el tooltip lo dice en vez de mostrar una fecha falsa")
+    ok(actualizado.fecha_larga(datetime.date(2026, 12, 11))
+       == "11 de diciembre de 2026",
+       "el tooltip lleva la fecha exacta, en castellano")
+
+
+def _escribir_registro(ruta, fecha_ejecucion, filas_por_mes):
+    """Un registro_cortes_<clave>.csv sintetico, con las columnas de registro.py."""
+    import registro
+    os.makedirs(os.path.dirname(ruta) or ".", exist_ok=True)
+    with open(ruta, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=registro.CAMPOS)
+        w.writeheader()
+        for (anio, mes), n in filas_por_mes.items():
+            w.writerow({"fecha_ejecucion": fecha_ejecucion, "archivo": "x",
+                        "corte_mef": "c", "etag": "e", "anio": anio, "mes": mes,
+                        "filas": n, "pia": 0, "pim_vigente": 0, "principal": 0})
+
+
+def probar_fallback_fechas():
+    """Sin sidecar (una tabla que trajo la 1.9.0 o anterior): de donde sale."""
+    tmp = tempfile.mkdtemp(prefix="actualizadofallback")
+    try:
+        # --- una calculada: sin sidecar cae al "generado" de su metadata ----
+        d_canon = catalogo.POR_CLAVE["canon_per_capita"]
+        ruta_canon = catalogo.ruta(d_canon, tmp)
+        pq.write_table(pa.table({"a": [1, 2]}).replace_schema_metadata(
+            {"generado": "2026-01-01T00:00:00-05:00"}), ruta_canon)
+        ok(actualizado.para_ficha(d_canon, tmp) == datetime.date(2026, 1, 1),
+           "sin sidecar, una tabla calculada cae al «generado» de su metadata")
+
+        # --- la poblacion y el MTPE tambien caen al "generado" --------------
+        d_mtpe = catalogo.POR_CLAVE["mtpe_empleo"]
+        ruta_mtpe = catalogo.ruta(d_mtpe, tmp)
+        pq.write_table(pa.table({"a": [1]}).replace_schema_metadata(
+            {"generado": "2026-03-03T00:00:00-05:00"}), ruta_mtpe)
+        ok(actualizado.para_ficha(d_mtpe, tmp) == datetime.date(2026, 3, 3),
+           "sin sidecar, el empleo del MTPE tambien cae al «generado»")
+
+        # --- el sidecar, si existe, manda sobre "generado" ------------------
+        actualizado.marcar(ruta_mtpe, datetime.date(2026, 6, 15))
+        ok(actualizado.para_ficha(d_mtpe, tmp) == datetime.date(2026, 6, 15),
+           "con sidecar, el sidecar manda sobre «generado»: no se mezclan")
+
+        # --- otro parquet en su lugar: la fecha del anterior no vale --------
+        pq.write_table(pa.table({"a": list(range(500))}).replace_schema_metadata(
+            {"generado": "2026-02-02T00:00:00-05:00"}), ruta_mtpe)
+        ok(actualizado.para_ficha(d_mtpe, tmp) == datetime.date(2026, 2, 2),
+           "con el parquet reemplazado a mano, no muestra la fecha del anterior")
+
+        # --- un sidecar sin el tamaño no se puede atar al parquet: se ignora -
+        with open(ruta_mtpe + ".actualizado", "w", encoding="utf-8") as f:
+            f.write("2026-06-15")
+        ok(actualizado.para_ficha(d_mtpe, tmp) == datetime.date(2026, 2, 2),
+           "un sidecar sin tamaño se ignora y cae al «generado»")
+
+        # --- si la nota no se puede escribir, la corrida no falla -----------
+        os.remove(ruta_mtpe + ".actualizado")
+        os.mkdir(ruta_mtpe + ".actualizado")
+        try:
+            actualizado.marcar(ruta_mtpe)
+            fallo = False
+        except OSError:
+            fallo = True
+        ok(not fallo and not os.path.exists(ruta_mtpe + ".actualizado.tmp"),
+           "si no se puede escribir la nota, marcar no falla ni deja el .tmp")
+        ok(actualizado.para_ficha(d_mtpe, tmp) == datetime.date(2026, 2, 2),
+           "y la ficha sigue con el «generado» del parquet")
+
+        # --- ingreso y gasto NUNCA usan "generado": cae al registro ---------
+        d_ing = catalogo.POR_CLAVE["ingreso"]
+        ruta_ing = catalogo.ruta(d_ing, tmp)
+        pq.write_table(pa.table({"a": [1, 2, 3]}).replace_schema_metadata(
+            {"generado": "2020-01-01T00:00:00-05:00"}), ruta_ing)
+        reg = os.path.join(tmp, "registro_ingreso.csv")
+        original_ruta_registro = rutas.ruta_registro
+        rutas.ruta_registro = lambda clave="ingreso": reg
+        try:
+            ok(actualizado.para_ficha(d_ing, tmp) is None,
+               "ingreso sin sidecar y sin registro: sin fecha, nunca el "
+               "«generado» viejo del cache de un año")
+
+            # el registro de la ultima corrida SI coincide con el parquet
+            _escribir_registro(reg, "2026-12-20T10:00:00-05:00",
+                               {(2024, 1): 2, (2024, 2): 1})
+            ok(actualizado.para_ficha(d_ing, tmp) == datetime.date(2026, 12, 20),
+               "con el registro de la ultima corrida, y coincide en filas "
+               "(2+1=3): esa es la fecha, no el «generado» del cache")
+
+            # una corrida MAS VIEJA, con un total que YA NO coincide: se ignora
+            _escribir_registro(reg, "2025-01-01T00:00:00-05:00",
+                                {(2024, 1): 2, (2024, 2): 1})
+            with open(reg, "a", encoding="utf-8", newline="") as f:
+                import registro
+                w = csv.DictWriter(f, fieldnames=registro.CAMPOS)
+                for (anio, mes), n in {(2024, 1): 2, (2024, 2): 1,
+                                       (2024, 3): 1}.items():
+                    w.writerow({"fecha_ejecucion": "2026-12-25T10:00:00-05:00",
+                                "archivo": "x", "corte_mef": "c", "etag": "e",
+                                "anio": anio, "mes": mes, "filas": n,
+                                "pia": 0, "pim_vigente": 0, "principal": 0})
+            ok(actualizado.para_ficha(d_ing, tmp) is None,
+               "la corrida mas reciente del registro ya no coincide en filas "
+               "(2+1+1=4 contra 3 en el parquet): queda sin fecha, no se usa "
+               "una corrida anterior que si hubiera coincidido")
+        finally:
+            rutas.ruta_registro = original_ruta_registro
+
+        # --- sin sidecar, sin "generado" y sin registro: sin fecha ----------
+        d_prov = catalogo.POR_CLAVE["Dim_provincia"]
+        ruta_prov = catalogo.ruta(d_prov, tmp)
+        pq.write_table(pa.table({"a": [1]}), ruta_prov)
+        ok(actualizado.para_ficha(d_prov, tmp) is None,
+           "sin sidecar, sin «generado» y sin registro: sin fecha")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 class TrabajadorFalso(QThread):
@@ -378,6 +535,8 @@ def probar_ventana(app, tmp):
 
 
 def main():
+    probar_relativa()
+    probar_fallback_fechas()
     app = QApplication.instance() or QApplication([])
     # Contados a mano sobre la lista de temas aprobada.
     todas = {"PRESUPUESTO Y CANON": 4, "PROYECTOS DE INVERSIÓN": 3,
@@ -421,10 +580,32 @@ def main():
            "con el archivo, y si la fuente puede cambiar: ACTUALIZAR")
         ok("cusco_ingresos.parquet" in textos(panel) and "3" in textos(panel),
            "con el archivo, muestra su nombre y sus filas")
+
+        # --- la nota de "hace cuanto", junto al boton ACTUALIZAR -----------
+        ruta_ingreso = os.path.join(tmp, "cusco_ingresos.parquet")
+        ok(not panel.lbl_actualizado.isHidden()
+           and panel.lbl_actualizado.text() == "Última actualización: sin fecha",
+           "un archivo que no vino de la app: «sin fecha», nunca su mtime")
+        hace_20 = datetime.date.today() - datetime.timedelta(days=20)
+        actualizado.marcar(ruta_ingreso, hace_20)
+        panel.refrescar()
+        ok(panel.lbl_actualizado.text() == "Última actualización: hace 20 días",
+           "con la marca de la app, la nota dice hace cuanto")
+        ok(panel.lbl_actualizado.toolTip() == actualizado.fecha_larga(hace_20),
+           "el tooltip lleva la fecha exacta, no el texto relativo")
+        ok(panel.minimumSizeHint().width() <= 1100,
+           "la nota no empuja la ventana mas alla de los 1100 px")
+        panel.resize(1100, panel.height() or 650)
+        app.processEvents()
+        ok(panel.width() == 1100 and not panel.lbl_actualizado.isHidden()
+           and panel.lbl_actualizado.width() > 0,
+           "a 1100 px, la nota sigue a la vista junto al boton")
         os.remove(os.path.join(tmp, "cusco_ingresos.parquet"))
         panel.refrescar()
         ok(boton() == "DESCARGAR",
            "si se borra el archivo, vuelve a DESCARGAR")
+        ok(panel.lbl_actualizado.isHidden(),
+           "con DESCARGAR, sin el archivo, la nota de fecha no se muestra")
 
         # --- una fija: DESCARGAR -> sin boton -----------------------------
         panel.elegir("renamu_transparencia")
@@ -505,11 +686,16 @@ def main():
         ok(boton() == "ACTUALIZAR" and "25 MINUTOS" in panel.lbl_nota.text()
            and any(t.startswith("sin fecha") for t in textos(panel)),
            "sin fecha guardada lo dice, y avisa cuanto tarda")
+        ok(panel.lbl_actualizado.text() == "Última actualización: sin fecha",
+           "el Banco sin «refrescado»: la nota tambien dice sin fecha")
+        ayer = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
         pq.write_table(pa.table({"a": [1]}).replace_schema_metadata(
-            {"refrescado": "2026-12-30"}), local)
+            {"refrescado": ayer}), local)
         panel.refrescar()
-        ok("2026-12-30" in textos(panel),
+        ok(ayer in textos(panel),
            "con fecha, muestra la de la ultima actualizacion completa")
+        ok(panel.lbl_actualizado.text() == "Última actualización: ayer",
+           "la nota junto al boton usa la MISMA fecha que la fila de la ficha")
 
         # --- cambiar de carpeta re-evalua -----------------------------------
         with tempfile.TemporaryDirectory(prefix="otra") as otra:
@@ -611,6 +797,7 @@ def main():
         finally:
             catalogo.accion = original_accion
         panel.ocupar_mtpe(False)
+
         panel.close()
 
         def sin_red(_url):

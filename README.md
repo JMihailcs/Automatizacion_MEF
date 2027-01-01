@@ -17,8 +17,11 @@ qué advertencias tiene y qué significa cada campo. Las fichas van agrupadas po
 tema, con un filtro para ver solo las que se actualizan. Solo están las tablas
 que usa el informe de Power BI, y cada una tiene su botón: **DESCARGAR** si no
 está en la carpeta (o no es el archivo revisado), **ACTUALIZAR** si está y
-puede cambiar, y ninguno si es un dato cerrado que ya está. Nadie tiene que
-traer archivos a mano. El empleo formal del MTPE se baja mes por mes de
+puede cambiar, y ninguno si es un dato cerrado que ya está. Con ACTUALIZAR, la
+ficha dice también hace cuánto se actualizó («Última actualización: hace 20
+días»), o «sin fecha» si no hay una confiable; en las tablas calculadas es la
+fecha del último cálculo. Nadie tiene que traer archivos a mano. El empleo
+formal del MTPE se baja mes por mes de
 datosabiertos.gob.pe y se filtra a Cusco. Desde cero son 116 GB y muchas
 horas (se puede detener y sigue donde quedó). Si la carpeta ya tiene la tabla
 del equipo, ACTUALIZAR reutiliza sus meses y baja solo los que faltan (hoy

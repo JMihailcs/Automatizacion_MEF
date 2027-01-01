@@ -382,6 +382,8 @@ def correr(destino_parquet=None, avisar=print, progreso=None, anio=None,
         if escritor is not None:
             escritor.close()
     procesar.reemplazar(tmp, destino_parquet, avisar=avisar)
+    import actualizado
+    actualizado.marcar(destino_parquet)
 
     dicc = _diccionario(destino_parquet, ultimo, resumen, conjunto)
     registro.anexar(reg, ultimo, resumen)

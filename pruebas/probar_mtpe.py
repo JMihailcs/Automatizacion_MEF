@@ -25,7 +25,7 @@ Lo que se prueba es lo que dejaria una tabla equivocada sin dar error:
 
   python pruebas/probar_mtpe.py
 """
-import json, os, shutil, sys, tempfile, threading, urllib.error, urllib.parse
+import datetime, json, os, shutil, sys, tempfile, threading, urllib.error, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.join(RAIZ, "app"))
 
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-import catalogo, descargar, mtpe, procesar
+import actualizado, catalogo, descargar, mtpe, procesar
 from cancelar import Cancelado
 
 fallos = []
@@ -392,12 +392,16 @@ def probar_red_y_portal(portal, callar):
                "un CSV rechazado se borra de crudos/, con su registro")
         portal.poner("202007", sano, "igual")
         portal.gets = []
+        hace_20 = datetime.date.today() - datetime.timedelta(days=20)
+        actualizado.marcar(final, hace_20)
         try:
             mtpe.obtener(tmp, cancelado=lambda: bool(portal.gets), **callar)
             ok(False, "detener al bajar: tenia que cortarse")
         except Cancelado:
             ok("mtpe_202007.csv" in en_crudos(),
                "detenida, la descarga queda en disco para reanudar")
+            ok(actualizado.fecha(final) == hace_20,
+               "detenida a medias, no cuenta como una actualizacion")
         portal.gets = []
         r = mtpe.obtener(tmp, **callar)
         jul = pq.read_table(final, filters=[("MES", "=", "202007")])
@@ -679,13 +683,20 @@ def main():
            "queda un parquet chico por mes")
         ok(catalogo.accion(catalogo_dato, tmp) == catalogo.ACTUALIZAR,
            "con el archivo: ACTUALIZAR")
+        hoy = datetime.date.today()
+        ok(actualizado.fecha(final) == hoy,
+           "la primera descarga completa deja la fecha de hoy")
 
         # --- ACTUALIZAR sin novedades ------------------------------------------
+        hace_20 = hoy - datetime.timedelta(days=20)
+        actualizado.marcar(final, hace_20)
         antes, portal.gets = huella_archivo(final), []
         r = mtpe.obtener(tmp, **callar)
         ok(r["al_dia"] and r["descargados"] == 0 and portal.gets == [],
            "sin novedades del MTPE, no baja nada")
         ok(huella_archivo(final) == antes, "y no reescribe el archivo")
+        ok(actualizado.fecha(final) == hoy,
+           "pero igual cuenta como una actualizacion de hoy, sin tocar el parquet")
 
         # --- ACTUALIZAR: un mes nuevo y uno republicado ------------------------
         portal.poner("202002", csv_mes("202002", n_cusco=5), "b2")
@@ -708,6 +719,7 @@ def main():
 
         # --- lo que falla deja el archivo anterior -----------------------------
         bueno = huella_archivo(final)
+        actualizado.marcar(final, hace_20)
 
         def falla_y_queda(que, preparar, buscar=None, prohibido=None):
             preparar()
@@ -720,6 +732,8 @@ def main():
             ok(huella_archivo(final) == bueno
                and not os.path.exists(final + ".tmp"),
                f"{que}: el archivo anterior queda intacto")
+            ok(actualizado.fecha(final) == hace_20,
+               f"{que}: una corrida que falla no cuenta como actualizacion")
             if buscar:
                 ok(buscar in msg, f"{que}: el error lo dice ({buscar!r})")
             if prohibido:
