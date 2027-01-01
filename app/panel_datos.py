@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QProgressBar,
                                QVBoxLayout, QWidget)
 from PySide6.QtCore import QUrl
 
+import actualizado
 import banco
 import catalogo
 import tema
@@ -486,6 +487,16 @@ class PanelDatos(QWidget):
         h.addWidget(self.lbl_nota)
         caja.addLayout(h)
 
+        # Hace cuanto se actualizo, debajo del boton: solo con ACTUALIZAR (ver
+        # _poner_boton). En su propia linea de ancho completo, como lbl_detalle
+        # mas abajo: a 1100 px es la unica forma de que ni ella ni el resto de
+        # la fila se corten (ver el comentario de lbl_detalle).
+        self.lbl_actualizado = EtiquetaCorta("")
+        self.lbl_actualizado.setFont(QFont(self.sans, 8))
+        self.lbl_actualizado.setStyleSheet(f"color:{tema.TINTA_SUAVE};")
+        self.lbl_actualizado.hide()
+        caja.addWidget(self.lbl_actualizado)
+
         # La barra de progreso de una descarga que corre EN la tarjeta (el
         # MTPE y las tablas del repositorio: no cambian de pantalla). Mismo
         # aspecto que la de AUTOMATIZACIONES (ver Ventana._barra_avance).
@@ -542,6 +553,13 @@ class PanelDatos(QWidget):
         (eso lo hace _actualizar_progreso, mas liviano: ver avanzar_en_tarjeta).
         """
         self.accion = catalogo.accion(d, self.carpeta_fn())
+        if self.accion == catalogo.ACTUALIZAR:
+            fecha_valor = actualizado.para_ficha(d, self.carpeta_fn())
+            self.lbl_actualizado.setText(actualizado.texto(fecha_valor))
+            self.lbl_actualizado.setToolTip(actualizado.fecha_larga(fecha_valor))
+            self.lbl_actualizado.show()
+        else:
+            self.lbl_actualizado.hide()
         self.btn_act.setVisible(self.accion is not None)
         bajando = self.bajando_mtpe and d.obtener == catalogo.POR_MTPE
         self.btn_detener.setVisible(bajando)

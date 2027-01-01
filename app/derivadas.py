@@ -188,9 +188,11 @@ def _unicos(rutas_cols, orden=True):
 
 def _escribir(tabla, destino, avisar):
     import pyarrow.parquet as pq
+    import actualizado
     os.makedirs(os.path.dirname(os.path.abspath(destino)) or ".", exist_ok=True)
     pq.write_table(tabla, destino + ".tmp", compression="snappy")
     os.replace(destino + ".tmp", destino)
+    actualizado.marcar(destino)
     avisar(f"     {os.path.basename(destino)}: {tabla.num_rows} filas")
     return tabla
 

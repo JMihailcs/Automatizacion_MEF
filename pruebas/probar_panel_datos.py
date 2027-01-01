@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """La pantalla DATOS: conteos por tema y el boton de cada ficha segun la carpeta."""
-import gc, hashlib, io, os, re, shutil, sys, tempfile, threading, urllib.error
+import datetime, gc, hashlib, io, os, re, shutil, sys, tempfile, threading, urllib.error
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 from PySide6.QtCore import QEvent, QThread, Signal
 from PySide6.QtWidgets import QApplication, QLabel
 
-import catalogo, flujo, fuentes, interfaz_qt, poblacion
+import actualizado, catalogo, flujo, fuentes, interfaz_qt, poblacion
 from panel_datos import PanelDatos
 
 fallos = []
@@ -35,6 +35,45 @@ def conteos(panel):
 
 def textos(panel):
     return [e.text() for e in panel.ficha.findChildren(QLabel)]
+
+
+def probar_relativa():
+    """Hace cuanto, en castellano: hoy, ayer, dias, meses, años, sin fecha."""
+    hoy = datetime.date.today()
+
+    def hace(dias):
+        return hoy - datetime.timedelta(days=dias)
+
+    ok(actualizado.relativa(None) == "sin fecha",
+       "sin fecha guardada: «sin fecha»")
+    ok(actualizado.relativa(hoy) == "hoy", "la fecha de hoy: «hoy»")
+    ok(actualizado.relativa(hace(1)) == "ayer", "un dia atras: «ayer»")
+    ok(actualizado.relativa(hace(2)) == "hace 2 días",
+       "dos dias atras, en plural")
+    ok(actualizado.relativa(hace(20)) == "hace 20 días",
+       "el ejemplo del pedido: «hace 20 días»")
+    ok(actualizado.relativa(hace(30)) == "hace 30 días",
+       "treinta dias siguen contandose como dias, no como «1 mes»")
+    ok(actualizado.relativa(hace(31)) == "hace 1 mes",
+       "treinta y un dias ya es «1 mes», en singular")
+    ok(actualizado.relativa(hace(90)) == "hace 3 meses",
+       "noventa dias: «3 meses», en plural")
+    ok(actualizado.relativa(hace(364)) != "hace 1 año",
+       "un año menos un dia todavia no es «1 año»")
+    ok(actualizado.relativa(hace(366)) == "hace 1 año",
+       "un año y un dia: «1 año», en singular")
+    ok(actualizado.relativa(hace(800)) == "hace 2 años",
+       "mas de dos años: «2 años», en plural")
+    futura = hoy + datetime.timedelta(days=3)
+    ok(actualizado.relativa(futura) == "hoy",
+       "una fecha futura (reloj adelantado) nunca da un numero negativo")
+    ok(actualizado.texto(hace(20)) == "Última actualización: hace 20 días",
+       "el texto completo lleva el rotulo delante")
+    ok(actualizado.fecha_larga(None).startswith("No se conoce"),
+       "sin fecha, el tooltip lo dice en vez de mostrar una fecha falsa")
+    ok(actualizado.fecha_larga(datetime.date(2026, 12, 11))
+       == "11 de diciembre de 2026",
+       "el tooltip lleva la fecha exacta, en castellano")
 
 
 class TrabajadorFalso(QThread):
@@ -378,6 +417,7 @@ def probar_ventana(app, tmp):
 
 
 def main():
+    probar_relativa()
     app = QApplication.instance() or QApplication([])
     # Contados a mano sobre la lista de temas aprobada.
     todas = {"PRESUPUESTO Y CANON": 4, "PROYECTOS DE INVERSIÓN": 3,
@@ -421,10 +461,32 @@ def main():
            "con el archivo, y si la fuente puede cambiar: ACTUALIZAR")
         ok("cusco_ingresos.parquet" in textos(panel) and "3" in textos(panel),
            "con el archivo, muestra su nombre y sus filas")
+
+        # --- la nota de "hace cuanto", junto al boton ACTUALIZAR -----------
+        ruta_ingreso = os.path.join(tmp, "cusco_ingresos.parquet")
+        ok(not panel.lbl_actualizado.isHidden()
+           and panel.lbl_actualizado.text() == "Última actualización: sin fecha",
+           "un archivo que no vino de la app: «sin fecha», nunca su mtime")
+        hace_20 = datetime.date.today() - datetime.timedelta(days=20)
+        actualizado.marcar(ruta_ingreso, hace_20)
+        panel.refrescar()
+        ok(panel.lbl_actualizado.text() == "Última actualización: hace 20 días",
+           "con la marca de la app, la nota dice hace cuanto")
+        ok(panel.lbl_actualizado.toolTip() == actualizado.fecha_larga(hace_20),
+           "el tooltip lleva la fecha exacta, no el texto relativo")
+        ok(panel.minimumSizeHint().width() <= 1100,
+           "la nota no empuja la ventana mas alla de los 1100 px")
+        panel.resize(1100, panel.height() or 650)
+        app.processEvents()
+        ok(panel.width() == 1100 and not panel.lbl_actualizado.isHidden()
+           and panel.lbl_actualizado.width() > 0,
+           "a 1100 px, la nota sigue a la vista junto al boton")
         os.remove(os.path.join(tmp, "cusco_ingresos.parquet"))
         panel.refrescar()
         ok(boton() == "DESCARGAR",
            "si se borra el archivo, vuelve a DESCARGAR")
+        ok(panel.lbl_actualizado.isHidden(),
+           "con DESCARGAR, sin el archivo, la nota de fecha no se muestra")
 
         # --- una fija: DESCARGAR -> sin boton -----------------------------
         panel.elegir("renamu_transparencia")
@@ -505,11 +567,15 @@ def main():
         ok(boton() == "ACTUALIZAR" and "25 MINUTOS" in panel.lbl_nota.text()
            and any(t.startswith("sin fecha") for t in textos(panel)),
            "sin fecha guardada lo dice, y avisa cuanto tarda")
+        ok(panel.lbl_actualizado.text() == "Última actualización: sin fecha",
+           "el Banco sin «refrescado»: la nota tambien dice sin fecha")
         pq.write_table(pa.table({"a": [1]}).replace_schema_metadata(
             {"refrescado": "2026-12-30"}), local)
         panel.refrescar()
         ok("2026-12-30" in textos(panel),
            "con fecha, muestra la de la ultima actualizacion completa")
+        ok(panel.lbl_actualizado.text() == "Última actualización: ayer",
+           "la nota junto al boton usa la MISMA fecha que la fila de la ficha")
 
         # --- cambiar de carpeta re-evalua -----------------------------------
         with tempfile.TemporaryDirectory(prefix="otra") as otra:
@@ -611,6 +677,51 @@ def main():
         finally:
             catalogo.accion = original_accion
         panel.ocupar_mtpe(False)
+
+        # --- capturas a 1100 px, para revisar la nota a simple vista --------
+        # No son parte del veredicto (fallos/OK): solo quedan en disco para
+        # que alguien las mire. Nunca dentro del repositorio.
+        destino_capturas = os.environ.get("CEE_CAPTURAS_ACTUALIZADO")
+        if destino_capturas:
+            os.makedirs(destino_capturas, exist_ok=True)
+            ruta_ingreso = os.path.join(tmp, "cusco_ingresos.parquet")
+
+            def capturar(nombre):
+                # el resize va DESPUES de elegir/refrescar: cada ficha tiene
+                # su propio ancho minimo, y el de una ficha anterior no debe
+                # arrastrarse a la siguiente captura.
+                panel.resize(1100, panel.height() or 650)
+                app.processEvents()
+                panel.grab().save(
+                    os.path.join(destino_capturas, f"actualizado_{nombre}.png"))
+
+            casos = [
+                ("hoy", 0), ("ayer", 1), ("dias_20", 20),
+                ("mes_1", 31), ("meses_3", 90), ("anio_1", 366),
+            ]
+            for nombre, dias in casos:
+                poner("cusco_ingresos.parquet")
+                actualizado.marcar(
+                    ruta_ingreso,
+                    datetime.date.today() - datetime.timedelta(days=dias))
+                panel.elegir("ingreso")
+                panel.refrescar()
+                app.processEvents()
+                capturar(nombre)
+                os.remove(ruta_ingreso)
+                os.remove(ruta_ingreso + ".actualizado")
+            # sin fecha confiable: un archivo que no vino de la app
+            poner("cusco_ingresos.parquet")
+            panel.elegir("ingreso")
+            panel.refrescar()
+            app.processEvents()
+            capturar("sin_fecha")
+            os.remove(ruta_ingreso)
+            panel.elegir("mtpe_empleo")
+            panel.refrescar()
+            app.processEvents()
+            capturar("descargar")
+
         panel.close()
 
         def sin_red(_url):
