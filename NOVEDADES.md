@@ -3,6 +3,10 @@
 Lo que cambia en cada versión, en orden. El instalador toma de acá las notas
 que se ven dentro de la app, en ACTUALIZACIONES.
 
+## 1.9.1
+
+**Cada tabla de DATOS dice cuándo se actualizó por última vez.** Junto al botón ACTUALIZAR aparece «Última actualización: hace N días» (o hoy, ayer, meses o años), y al pasar el mouse se ve la fecha exacta. Si la aplicación no tiene una fecha confiable, dice «sin fecha» hasta que la tabla se vuelva a actualizar. En las tablas calculadas es la fecha del último cálculo. No cambia ninguna tabla ni ninguna medida.
+
 ## 1.9.0
 
 **Todas las descargas muestran su avance.** «MTPE · Empleo formal» y las tablas fijas tienen una barra en su propia ficha de DATOS. En la del MTPE se ve qué está haciendo, en qué mes va, cuántos MB lleva y el avance total. Los archivos de población muestran la barra y los MB en AUTOMATIZACIONES. La actualización del programa dice cuánto lleva en el aviso de versión nueva. No cambia ninguna tabla ni ninguna medida.
