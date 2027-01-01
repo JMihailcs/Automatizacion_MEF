@@ -58,8 +58,14 @@ def probar_relativa():
        "treinta y un dias ya es «1 mes», en singular")
     ok(actualizado.relativa(hace(90)) == "hace 3 meses",
        "noventa dias: «3 meses», en plural")
-    ok(actualizado.relativa(hace(364)) != "hace 1 año",
-       "un año menos un dia todavia no es «1 año»")
+    ok(actualizado.relativa(hace(46)) == "hace 1 mes",
+       "cuarenta y seis dias: un mes cumplido, no se redondea a dos")
+    ok(actualizado.relativa(hace(364)) == "hace 11 meses",
+       "un año menos un dia: «11 meses», ni «12 meses» ni «1 año»")
+    ok(actualizado.relativa(hace(365)) == "hace 1 año",
+       "trescientos sesenta y cinco dias: «1 año»")
+    ok(actualizado.relativa(hace(549)) == "hace 1 año",
+       "año y medio: un año cumplido, no se redondea a dos")
     ok(actualizado.relativa(hace(366)) == "hace 1 año",
        "un año y un dia: «1 año», en singular")
     ok(actualizado.relativa(hace(800)) == "hace 2 años",
@@ -105,6 +111,31 @@ def probar_fallback_fechas():
         actualizado.marcar(ruta_canon, datetime.date(2026, 6, 15))
         ok(actualizado.para_ficha(d_canon, tmp) == datetime.date(2026, 6, 15),
            "con sidecar, el sidecar manda sobre «generado»: no se mezclan")
+
+        # --- otro parquet en su lugar: la fecha del anterior no vale --------
+        pq.write_table(pa.table({"a": list(range(500))}).replace_schema_metadata(
+            {"generado": "2026-02-02T00:00:00-05:00"}), ruta_canon)
+        ok(actualizado.para_ficha(d_canon, tmp) == datetime.date(2026, 2, 2),
+           "con el parquet reemplazado a mano, no muestra la fecha del anterior")
+
+        # --- un sidecar sin el tamaño no se puede atar al parquet: se ignora -
+        with open(ruta_canon + ".actualizado", "w", encoding="utf-8") as f:
+            f.write("2026-06-15")
+        ok(actualizado.para_ficha(d_canon, tmp) == datetime.date(2026, 2, 2),
+           "un sidecar sin tamaño se ignora y cae al «generado»")
+
+        # --- si la nota no se puede escribir, la corrida no falla -----------
+        os.remove(ruta_canon + ".actualizado")
+        os.mkdir(ruta_canon + ".actualizado")
+        try:
+            actualizado.marcar(ruta_canon)
+            fallo = False
+        except OSError:
+            fallo = True
+        ok(not fallo and not os.path.exists(ruta_canon + ".actualizado.tmp"),
+           "si no se puede escribir la nota, marcar no falla ni deja el .tmp")
+        ok(actualizado.para_ficha(d_canon, tmp) == datetime.date(2026, 2, 2),
+           "y la ficha sigue con el «generado» del parquet")
 
         # --- la poblacion y el MTPE tambien caen al "generado" --------------
         d_mtpe = catalogo.POR_CLAVE["mtpe_empleo"]
@@ -657,10 +688,11 @@ def main():
            "sin fecha guardada lo dice, y avisa cuanto tarda")
         ok(panel.lbl_actualizado.text() == "Última actualización: sin fecha",
            "el Banco sin «refrescado»: la nota tambien dice sin fecha")
+        ayer = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
         pq.write_table(pa.table({"a": [1]}).replace_schema_metadata(
-            {"refrescado": "2026-12-30"}), local)
+            {"refrescado": ayer}), local)
         panel.refrescar()
-        ok("2026-12-30" in textos(panel),
+        ok(ayer in textos(panel),
            "con fecha, muestra la de la ultima actualizacion completa")
         ok(panel.lbl_actualizado.text() == "Última actualización: ayer",
            "la nota junto al boton usa la MISMA fecha que la fila de la ficha")
@@ -765,50 +797,6 @@ def main():
         finally:
             catalogo.accion = original_accion
         panel.ocupar_mtpe(False)
-
-        # --- capturas a 1100 px, para revisar la nota a simple vista --------
-        # No son parte del veredicto (fallos/OK): solo quedan en disco para
-        # que alguien las mire. Nunca dentro del repositorio.
-        destino_capturas = os.environ.get("CEE_CAPTURAS_ACTUALIZADO")
-        if destino_capturas:
-            os.makedirs(destino_capturas, exist_ok=True)
-            ruta_ingreso = os.path.join(tmp, "cusco_ingresos.parquet")
-
-            def capturar(nombre):
-                # el resize va DESPUES de elegir/refrescar: cada ficha tiene
-                # su propio ancho minimo, y el de una ficha anterior no debe
-                # arrastrarse a la siguiente captura.
-                panel.resize(1100, panel.height() or 650)
-                app.processEvents()
-                panel.grab().save(
-                    os.path.join(destino_capturas, f"actualizado_{nombre}.png"))
-
-            casos = [
-                ("hoy", 0), ("ayer", 1), ("dias_20", 20),
-                ("mes_1", 31), ("meses_3", 90), ("anio_1", 366),
-            ]
-            for nombre, dias in casos:
-                poner("cusco_ingresos.parquet")
-                actualizado.marcar(
-                    ruta_ingreso,
-                    datetime.date.today() - datetime.timedelta(days=dias))
-                panel.elegir("ingreso")
-                panel.refrescar()
-                app.processEvents()
-                capturar(nombre)
-                os.remove(ruta_ingreso)
-                os.remove(ruta_ingreso + ".actualizado")
-            # sin fecha confiable: un archivo que no vino de la app
-            poner("cusco_ingresos.parquet")
-            panel.elegir("ingreso")
-            panel.refrescar()
-            app.processEvents()
-            capturar("sin_fecha")
-            os.remove(ruta_ingreso)
-            panel.elegir("mtpe_empleo")
-            panel.refrescar()
-            app.processEvents()
-            capturar("descargar")
 
         panel.close()
 

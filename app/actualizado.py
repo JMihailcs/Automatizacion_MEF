@@ -2,8 +2,9 @@
 """Hace cuanto se actualizo cada tabla, para la nota junto al boton ACTUALIZAR.
 
 La fecha vive en un archivo chico al lado del parquet (`<archivo>.actualizado`,
-solo la fecha ISO, nada mas): un sidecar que no toca los datos ni el esquema
-de la tabla. Se escribe con marcar() al terminar una corrida CON EXITO, aunque
+la fecha ISO y, en la segunda linea, el tamaño en bytes del parquet): un
+sidecar que no toca los datos ni el esquema de la tabla. Si el tamaño no es el
+del parquet que hay ahora, el archivo es otro y el sidecar se ignora. Se escribe con marcar() al terminar una corrida CON EXITO, aunque
 no haya encontrado nada nuevo; nunca con una corrida fallida, cancelada o a
 medias, que no deja (ni debe dejar) rastro aca.
 
@@ -13,7 +14,7 @@ banco.ultimo_refresco), que es la misma que muestra la fila "Última
 actualización" de su ficha. Para que las dos coincidan, la nota de esa ficha
 lee ese campo en vez de este sidecar.
 
-Sin sidecar (una tabla que trajo la 1.9.0 o anterior, antes de que existiera
+Sin sidecar valido (una tabla que trajo la 1.9.0 o anterior, antes de que existiera
 este archivo), se cae a lo que ya hubiera en disco:
 
   - tablas calculadas, la poblacion y el empleo del MTPE: el "generado" que ya
@@ -42,20 +43,33 @@ def _sidecar(ruta):
 
 
 def marcar(ruta, momento=None):
-    """Deja constancia de que `ruta` se actualizo con exito hoy (o `momento`)."""
+    """Deja constancia de que `ruta` se actualizo con exito hoy (o `momento`).
+
+    Se llama con el parquet ya en su lugar. Si la nota no se puede escribir,
+    se queda sin ella: nunca hace fallar una corrida que ya termino bien.
+    """
     momento = momento or datetime.date.today()
     tmp = _sidecar(ruta) + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(momento.isoformat())
-    os.replace(tmp, _sidecar(ruta))
+    try:
+        tamano = os.path.getsize(ruta)
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(f"{momento.isoformat()}\n{tamano}\n")
+        os.replace(tmp, _sidecar(ruta))
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 def fecha(ruta):
     """La fecha (date) de la ultima actualizacion exitosa de `ruta`, o None."""
     try:
         with open(_sidecar(ruta), encoding="utf-8") as f:
-            texto = f.read().strip()
-        return datetime.date.fromisoformat(texto[:10])
+            momento, tamano = f.read().splitlines()
+        if int(tamano) != os.path.getsize(ruta):
+            return None
+        return datetime.date.fromisoformat(momento)
     except (OSError, ValueError):
         return None
 
@@ -164,9 +178,9 @@ def relativa(fecha_valor):
     if dias < 31:
         return f"hace {dias} días"
     if dias < 365:
-        meses = max(1, round(dias / 30.44))
+        meses = min(11, dias // 30)
         return f"hace {meses} mes" + ("" if meses == 1 else "es")
-    anios = max(1, round(dias / 365.25))
+    anios = dias // 365
     return f"hace {anios} año" + ("" if anios == 1 else "s")
 
 
