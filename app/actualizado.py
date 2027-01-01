@@ -12,7 +12,24 @@ ultima actualizacion COMPLETA en la metadata "refrescado" (ver
 banco.ultimo_refresco), que es la misma que muestra la fila "Última
 actualización" de su ficha. Para que las dos coincidan, la nota de esa ficha
 lee ese campo en vez de este sidecar.
+
+Sin sidecar (una tabla que trajo la 1.9.0 o anterior, antes de que existiera
+este archivo), se cae a lo que ya hubiera en disco:
+
+  - tablas calculadas, la poblacion y el empleo del MTPE: el "generado" que ya
+    escribe cada una en su metadata.
+  - ingreso y gasto NO usan "generado": sale del cache de un anio y queda mas
+    viejo que la ultima corrida (ver _generado). En su lugar se usa la ultima
+    fila de `registro_cortes_<clave>.csv` (registro.py), que solo se agrega
+    tras una corrida completa, pero unicamente si coincide con el parquet que
+    hay en la carpeta elegida: ese registro es uno por instalacion, no por
+    carpeta, y puede ser de otra. Coincide si el total de filas que anoto esa
+    corrida es el mismo que trae la metadata del parquet actual (nunca se leen
+    sus filas). Si no coincide, queda «sin fecha»: mejor eso que una fecha de
+    otra carpeta u otro archivo.
+  - sin nada de eso: «sin fecha». Nunca la fecha de modificacion del archivo.
 """
+import csv
 import datetime
 import os
 
@@ -43,11 +60,73 @@ def fecha(ruta):
         return None
 
 
+def _metadato(ruta, clave):
+    try:
+        import pyarrow.parquet as pq
+        meta = pq.read_schema(ruta).metadata or {}
+    except Exception:
+        return None
+    valor = meta.get(clave.encode() if isinstance(clave, str) else clave)
+    return valor.decode() if valor else None
+
+
+def _generado(ruta):
+    """La fecha (date) del "generado" que ya escribe cada tabla calculada."""
+    valor = _metadato(ruta, "generado")
+    if not valor:
+        return None
+    try:
+        return datetime.date.fromisoformat(valor[:10])
+    except ValueError:
+        return None
+
+
+def _filas_parquet(ruta):
+    """Las filas del parquet, SOLO de la metadata (nunca se abren filas)."""
+    try:
+        import pyarrow.parquet as pq
+        return pq.read_metadata(ruta).num_rows
+    except Exception:
+        return None
+
+
+def _coincide_registro(ruta, ruta_registro):
+    """La fecha de la ultima corrida de `registro_cortes_<clave>.csv`, solo
+    si el total de filas que anoto esa corrida es el que trae el parquet de
+    `ruta` ahora mismo: el registro es uno por instalacion, no por carpeta, y
+    puede pertenecer a un parquet distinto del que hay en la elegida.
+    """
+    if not ruta_registro or not os.path.exists(ruta_registro):
+        return None
+    try:
+        with open(ruta_registro, encoding="utf-8", newline="") as f:
+            filas = list(csv.DictReader(f))
+    except OSError:
+        return None
+    fechas = [r["fecha_ejecucion"] for r in filas if r.get("fecha_ejecucion")]
+    if not fechas:
+        return None
+    ultima = max(fechas)
+    previas = [r for r in filas if r.get("fecha_ejecucion") == ultima]
+    try:
+        esperadas = sum(int(r["filas"]) for r in previas)
+    except (KeyError, TypeError, ValueError):
+        return None
+    en_disco = _filas_parquet(ruta)
+    if en_disco is None or en_disco != esperadas:
+        return None
+    try:
+        return datetime.date.fromisoformat(ultima[:10])
+    except ValueError:
+        return None
+
+
 def para_ficha(d, carpeta):
     """La fecha de ultima actualizacion de `d` para su ficha, o None.
 
-    Solo mira metadata (o el sidecar, que es igual de chico): nunca abre las
-    filas del parquet, para no volver lenta la pantalla de DATOS.
+    Solo mira metadata (o el sidecar, que es igual de chico, o el registro de
+    cortes, que es un log chico aparte): nunca abre las filas del parquet,
+    para no volver lenta la pantalla de DATOS.
     """
     import catalogo
     ruta = catalogo.ruta(d, carpeta)
@@ -62,7 +141,13 @@ def para_ficha(d, carpeta):
             return datetime.date.fromisoformat(valor[:10])
         except ValueError:
             return None
-    return fecha(ruta)
+    propia = fecha(ruta)
+    if propia is not None:
+        return propia
+    if d.clave in ("ingreso", "gasto"):
+        import rutas
+        return _coincide_registro(ruta, rutas.ruta_registro(d.clave))
+    return _generado(ruta)
 
 
 def relativa(fecha_valor):

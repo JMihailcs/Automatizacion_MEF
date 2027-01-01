@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """La pantalla DATOS: conteos por tema y el boton de cada ficha segun la carpeta."""
-import datetime, gc, hashlib, io, os, re, shutil, sys, tempfile, threading, urllib.error
+import csv, datetime, gc, hashlib, io, os, re, shutil, sys, tempfile, threading, urllib.error
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 from PySide6.QtCore import QEvent, QThread, Signal
 from PySide6.QtWidgets import QApplication, QLabel
 
-import actualizado, catalogo, flujo, fuentes, interfaz_qt, poblacion
+import actualizado, catalogo, flujo, fuentes, interfaz_qt, poblacion, rutas
 from panel_datos import PanelDatos
 
 fallos = []
@@ -74,6 +74,93 @@ def probar_relativa():
     ok(actualizado.fecha_larga(datetime.date(2026, 12, 11))
        == "11 de diciembre de 2026",
        "el tooltip lleva la fecha exacta, en castellano")
+
+
+def _escribir_registro(ruta, fecha_ejecucion, filas_por_mes):
+    """Un registro_cortes_<clave>.csv sintetico, con las columnas de registro.py."""
+    import registro
+    os.makedirs(os.path.dirname(ruta) or ".", exist_ok=True)
+    with open(ruta, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=registro.CAMPOS)
+        w.writeheader()
+        for (anio, mes), n in filas_por_mes.items():
+            w.writerow({"fecha_ejecucion": fecha_ejecucion, "archivo": "x",
+                        "corte_mef": "c", "etag": "e", "anio": anio, "mes": mes,
+                        "filas": n, "pia": 0, "pim_vigente": 0, "principal": 0})
+
+
+def probar_fallback_fechas():
+    """Sin sidecar (una tabla que trajo la 1.9.0 o anterior): de donde sale."""
+    tmp = tempfile.mkdtemp(prefix="actualizadofallback")
+    try:
+        # --- una calculada: sin sidecar cae al "generado" de su metadata ----
+        d_canon = catalogo.POR_CLAVE["canon_per_capita"]
+        ruta_canon = catalogo.ruta(d_canon, tmp)
+        pq.write_table(pa.table({"a": [1, 2]}).replace_schema_metadata(
+            {"generado": "2026-01-01T00:00:00-05:00"}), ruta_canon)
+        ok(actualizado.para_ficha(d_canon, tmp) == datetime.date(2026, 1, 1),
+           "sin sidecar, una tabla calculada cae al «generado» de su metadata")
+
+        # --- el sidecar, si existe, manda sobre "generado" ------------------
+        actualizado.marcar(ruta_canon, datetime.date(2026, 6, 15))
+        ok(actualizado.para_ficha(d_canon, tmp) == datetime.date(2026, 6, 15),
+           "con sidecar, el sidecar manda sobre «generado»: no se mezclan")
+
+        # --- la poblacion y el MTPE tambien caen al "generado" --------------
+        d_mtpe = catalogo.POR_CLAVE["mtpe_empleo"]
+        ruta_mtpe = catalogo.ruta(d_mtpe, tmp)
+        pq.write_table(pa.table({"a": [1]}).replace_schema_metadata(
+            {"generado": "2026-03-03T00:00:00-05:00"}), ruta_mtpe)
+        ok(actualizado.para_ficha(d_mtpe, tmp) == datetime.date(2026, 3, 3),
+           "sin sidecar, el empleo del MTPE tambien cae al «generado»")
+
+        # --- ingreso y gasto NUNCA usan "generado": cae al registro ---------
+        d_ing = catalogo.POR_CLAVE["ingreso"]
+        ruta_ing = catalogo.ruta(d_ing, tmp)
+        pq.write_table(pa.table({"a": [1, 2, 3]}).replace_schema_metadata(
+            {"generado": "2020-01-01T00:00:00-05:00"}), ruta_ing)
+        reg = os.path.join(tmp, "registro_ingreso.csv")
+        original_ruta_registro = rutas.ruta_registro
+        rutas.ruta_registro = lambda clave="ingreso": reg
+        try:
+            ok(actualizado.para_ficha(d_ing, tmp) is None,
+               "ingreso sin sidecar y sin registro: sin fecha, nunca el "
+               "«generado» viejo del cache de un año")
+
+            # el registro de la ultima corrida SI coincide con el parquet
+            _escribir_registro(reg, "2026-12-20T10:00:00-05:00",
+                               {(2024, 1): 2, (2024, 2): 1})
+            ok(actualizado.para_ficha(d_ing, tmp) == datetime.date(2026, 12, 20),
+               "con el registro de la ultima corrida, y coincide en filas "
+               "(2+1=3): esa es la fecha, no el «generado» del cache")
+
+            # una corrida MAS VIEJA, con un total que YA NO coincide: se ignora
+            _escribir_registro(reg, "2025-01-01T00:00:00-05:00",
+                                {(2024, 1): 2, (2024, 2): 1})
+            with open(reg, "a", encoding="utf-8", newline="") as f:
+                import registro
+                w = csv.DictWriter(f, fieldnames=registro.CAMPOS)
+                for (anio, mes), n in {(2024, 1): 2, (2024, 2): 1,
+                                       (2024, 3): 1}.items():
+                    w.writerow({"fecha_ejecucion": "2026-12-25T10:00:00-05:00",
+                                "archivo": "x", "corte_mef": "c", "etag": "e",
+                                "anio": anio, "mes": mes, "filas": n,
+                                "pia": 0, "pim_vigente": 0, "principal": 0})
+            ok(actualizado.para_ficha(d_ing, tmp) is None,
+               "la corrida mas reciente del registro ya no coincide en filas "
+               "(2+1+1=4 contra 3 en el parquet): queda sin fecha, no se usa "
+               "una corrida anterior que si hubiera coincidido")
+        finally:
+            rutas.ruta_registro = original_ruta_registro
+
+        # --- sin sidecar, sin "generado" y sin registro: sin fecha ----------
+        d_prov = catalogo.POR_CLAVE["Dim_provincia"]
+        ruta_prov = catalogo.ruta(d_prov, tmp)
+        pq.write_table(pa.table({"a": [1]}), ruta_prov)
+        ok(actualizado.para_ficha(d_prov, tmp) is None,
+           "sin sidecar, sin «generado» y sin registro: sin fecha")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 class TrabajadorFalso(QThread):
@@ -418,6 +505,7 @@ def probar_ventana(app, tmp):
 
 def main():
     probar_relativa()
+    probar_fallback_fechas()
     app = QApplication.instance() or QApplication([])
     # Contados a mano sobre la lista de temas aprobada.
     todas = {"PRESUPUESTO Y CANON": 4, "PROYECTOS DE INVERSIÓN": 3,
